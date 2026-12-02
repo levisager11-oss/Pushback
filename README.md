@@ -40,4 +40,4 @@ It prints, for every shift after the island, the turnaround time at which a quic
 
 ## Sound
 
-Effects, music and radio voices were generated with ElevenLabs (sound effects v2, music v2, and the voices Roger, George and Sarah with multilingual v2), then trimmed and levelled with ffmpeg. The radio crackle is added in the browser.
+Effects, music and radio voices were generated with ElevenLabs (sound effects v2, music v2, and the voices Roger, George and Sarah with multilingual v2), then trimmed and levelled with ffmpeg. Take-off and landing are soft whooshes on purpose (no engine roar or tyre screech), filtered and kept quiet, because they play all the time. The radio crackle is added in the browser.

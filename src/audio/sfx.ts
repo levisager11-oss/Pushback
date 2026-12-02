@@ -179,8 +179,9 @@ export const sfx = {
     tone(600, 0, 0.1, "square", 0.08);
     tone(450, 0.14, 0.16, "square", 0.08);
   }),
-  takeoff: rec("takeoff", 0.55, () => noise(0, 2.200, 300, 2400, 0.14)),
-  landed: rec("landing", 0.5, () => noise(0, 0.9, 1800, 300, 0.1)),
+  // Planes come and go all the time, so these two stay soft and in the background.
+  takeoff: rec("takeoff", 0.4, () => noise(0, 1.600, 300, 1400, 0.06)),
+  landed: rec("landing", 0.4, () => noise(0, 0.8, 1200, 300, 0.05)),
   spray: rec("spray", 0.5, () => noise(0, 0.8, 3000, 5000, 0.06)),
   win: rec("win", 0.9, () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, i * 0.09, 0.3, "triangle", 0.18))),
   lose: rec("lose", 0.9, () => [392, 330, 262, 196].forEach((f, i) => tone(f, i * 0.16, 0.36, "sawtooth", 0.09))),
