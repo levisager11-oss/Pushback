@@ -74,7 +74,7 @@ describe("every shift", () => {
 
     it(`${shift.id}: is about the right length and its goals can be met`, () => {
       const { state } = run(shift, 0);
-      expect(state.t).toBeLessThan(330);
+      expect(state.t).toBeLessThan(400);
       expect(shift.star3).toBeLessThanOrEqual(shift.flights.length);
       expect(shift.star2).toBeLessThan(shift.star3);
     });
@@ -94,5 +94,5 @@ describe("balance report", () => {
     });
     console.log(rows.join("\n"));
     expect(rows.length).toBe(SHIFTS.length);
-  });
+  }, 120000);
 });

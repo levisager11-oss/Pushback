@@ -498,7 +498,7 @@ export class Scene {
     ctx.stroke();
     ctx.setLineDash([]);
     for (const type of Object.keys(def.depot) as (keyof typeof def.depot)[]) {
-      const nodes = def.depot[type];
+      const nodes = [...(def.depot[type] ?? []), ...(state.mods.depot2 ? (def.depot2[type] ?? []) : [])];
       const inUse = state.vehicles.filter((v) => v.type === type).length;
       nodes.forEach((n, i) => {
         if (i >= inUse) return;

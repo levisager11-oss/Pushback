@@ -147,6 +147,10 @@ const VCOL: Record<VehicleType, { main: string; dark: string; light: string }> =
   bags: { main: "#3b82f6", dark: "#1f57c2", light: "#a9c8ff" },
   catering: { main: "#22a06b", dark: "#14724a", light: "#e9fff4" },
   tug: { main: "#ef5b45", dark: "#b53a28", light: "#ffc2b8" },
+  clean: { main: "#17b6c9", dark: "#0d7f8d", light: "#d5f6fa" },
+  mech: { main: "#7c8794", dark: "#4f5964", light: "#ffd34d" },
+  deice: { main: "#6aa9ff", dark: "#3d76c4", light: "#e3f0ff" },
+  loader: { main: "#9a6be0", dark: "#6b43ad", light: "#ecdfff" },
 };
 
 export function drawVehicle(ctx: CanvasRenderingContext2D, type: VehicleType, x: number, y: number, a: number, scale: number, busy: boolean, time: number): void {

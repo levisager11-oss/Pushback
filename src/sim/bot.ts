@@ -1,8 +1,7 @@
 // A simple player, used by the tests to check that shifts are fair and on the title screen as a demo.
 
-import { AIRPORTS } from "./airport";
-import { assignGate, canAssign, jobBlock, orderJob, serviceDone } from "./sim";
-import { SERVICE_JOBS, type Flight, type State } from "./types";
+import { assignGate, bestGate, jobBlock, orderJob, prereqOk, serviceDone } from "./sim";
+import { JOB_ORDER, type Flight, type State } from "./types";
 
 export interface Bot {
   /** Seconds between two actions (0 = acts at once, on everything). */
@@ -16,19 +15,23 @@ type Action = () => boolean;
 
 /** Everything a sensible dispatcher would do right now, most urgent first. */
 function actions(state: State): Action[] {
-  const def = AIRPORTS[state.airport];
   const out: Action[] = [];
   const byStd = (a: Flight, b: Flight) => a.std - b.std;
-  const flights = [...state.flights].sort(byStd);
+  const flights = state.flights.filter((f) => f.st === "cleared" || f.st === "landing" || f.st === "taxiIn" || f.st === "atGate").sort(byStd);
   for (const f of flights) if (f.st === "atGate" && serviceDone(f) && !jobBlock(f, "pushback")) out.push(() => orderJob(state, f.id, "pushback"));
   for (const id of state.holding) {
     const f = state.flights[id];
     if (f.st !== "holding") continue;
-    // The gate with the shortest way in from the runway.
-    const free = def.gates.filter((g) => canAssign(state, f, g.id)).sort((a, b) => def.arrive(a.id, f.size).total - def.arrive(b.id, f.size).total);
-    if (free.length) out.push(() => assignGate(state, f.id, free[0].id));
+    const g = bestGate(state, f);
+    if (g >= 0) out.push(() => assignGate(state, f.id, g));
   }
-  for (const f of flights) for (const job of SERVICE_JOBS) if (!jobBlock(f, job)) out.push(() => orderJob(state, f.id, job));
+  for (const f of flights)
+    for (const job of JOB_ORDER) {
+      if (job === "pushback" || jobBlock(f, job)) continue;
+      // De-icing wears off, so it is only called once everything else is done.
+      if (job === "deice" && !prereqOk(f, "deice")) continue;
+      out.push(() => orderJob(state, f.id, job));
+    }
   return out;
 }
 

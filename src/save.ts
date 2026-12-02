@@ -45,7 +45,7 @@ export function loadShift(): ShiftSave | null {
     const raw = localStorage.getItem(SHIFT_KEY);
     if (!raw) return null;
     const s = JSON.parse(raw) as ShiftSave;
-    return s?.state?.v === 1 && !s.state.over ? s : null;
+    return s?.state?.v === 2 && !s.state.over ? s : null;
   } catch {
     return null;
   }

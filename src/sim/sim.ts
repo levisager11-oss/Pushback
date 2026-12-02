@@ -3,13 +3,18 @@
 import { AIRPORTS, PLANE, fits, inPushZone, roadDist, route, type AirportDef } from "./airport";
 import { clamp, dist, makePath, pathAt, rngNext, segAt, type Path, type Pt } from "./geom";
 import {
-  SERVICE_JOBS,
+  JOB_LETTER,
+  JOB_ORDER,
   VEHICLE_FOR,
   VEHICLE_TYPES,
+  noMods,
   type Ev,
+  type Fleet,
   type Flight,
+  type FlightSpec,
   type Job,
   type JobType,
+  type Mods,
   type ShiftDef,
   type Size,
   type State,
@@ -19,16 +24,29 @@ import {
 
 export const JOB_DUR: Record<JobType, Record<Size, number>> = {
   bags: { S: 7, M: 10, L: 14 },
+  cargo: { S: 8, M: 12, L: 17 },
   fuel: { S: 8, M: 12, L: 17 },
   catering: { S: 6, M: 9, L: 12 },
+  // Passengers getting off. Boarding takes BOARD times as long.
+  pax: { S: 5, M: 7, L: 10 },
+  clean: { S: 6, M: 8, L: 11 },
+  repair: { S: 12, M: 14, L: 16 },
+  deice: { S: 6, M: 8, L: 11 },
   // Hooking the tug up. The push itself follows.
   pushback: { S: 1, M: 1.2, L: 1.5 },
 };
+const BOARD = 1.4;
+/** De-icing wears off if the tug isn't called within this many seconds. */
+export const HOLDOVER = 30;
 
 export const VEH: Record<VehicleType, { speed: number; cap: number; refill: number; len: number }> = {
   bags: { speed: 150, cap: 1, refill: 2.5, len: 46 },
-  fuel: { speed: 130, cap: 3, refill: 4, len: 40 },
+  loader: { speed: 125, cap: 1, refill: 3, len: 44 },
+  fuel: { speed: 130, cap: 4, refill: 4, len: 40 },
   catering: { speed: 140, cap: 2, refill: 3, len: 38 },
+  clean: { speed: 160, cap: 99, refill: 0, len: 30 },
+  mech: { speed: 165, cap: 99, refill: 0, len: 30 },
+  deice: { speed: 125, cap: 4, refill: 4, len: 40 },
   tug: { speed: 125, cap: 99, refill: 0, len: 26 },
 };
 
@@ -37,31 +55,62 @@ export const LEAD = 16;
 const TAXI = 120;
 const PUSH = 58;
 const APPROACH = 300;
-const JOB_LETTER: Record<string, JobType> = { b: "bags", f: "fuel", c: "catering" };
+/** Bigger planes get this much longer for their turnaround. */
+export const SIZE_ALLOW: Record<Size, number> = { S: 0, M: 12, L: 28 };
 
-export const AIRLINES: Record<string, { name: string; code: string; color: string; accent: string }> = {
-  solmar: { name: "Solmar Air", code: "SOL", color: "#ff6b4a", accent: "#ffd166" },
-  kiteline: { name: "Kiteline", code: "KTL", color: "#1fa3a3", accent: "#c8f2ee" },
-  brightwater: { name: "Brightwater", code: "BRW", color: "#3b6fe0", accent: "#bcd3ff" },
-  aldera: { name: "Aldera Airways", code: "ALD", color: "#7a4fd6", accent: "#e2d5ff" },
+export interface Airline {
+  name: string;
+  code: string;
+  color: string;
+  /** Pays this many times the normal rate. */
+  mult?: number;
+  /** Seconds added to (or taken off) its turnarounds. */
+  allow?: number;
+}
+
+export const AIRLINES: Record<string, Airline> = {
+  solmar: { name: "Solmar Air", code: "SOL", color: "#ff6b4a" },
+  kiteline: { name: "Kiteline", code: "KTL", color: "#1fa3a3", allow: -4 },
+  brightwater: { name: "Brightwater", code: "BRW", color: "#3b6fe0" },
+  aldera: { name: "Aldera Airways", code: "ALD", color: "#7a4fd6", mult: 2 },
+  fenwick: { name: "Fenwick Express", code: "FNW", color: "#4c9a3f" },
+  norrvik: { name: "Norrvik Air", code: "NRV", color: "#3aa7d9" },
+  corvane: { name: "Corvane Cargo", code: "CVN", color: "#e0a526" },
+  tallis: { name: "Tallis Jet", code: "TLS", color: "#2b2f3a", mult: 3 },
+  medic: { name: "Air Rescue", code: "RSQ", color: "#e5484d", mult: 2 },
 };
 
-export function createSim(shift: ShiftDef): State {
+export interface SimOpts {
+  mods?: Mods;
+  /** Bought on top of what the shift brings. */
+  extra?: { gates?: number; hold?: number; fleet?: Fleet };
+  endless?: boolean;
+}
+
+export function createSim(shift: ShiftDef, opts: SimOpts = {}): State {
   const def = AIRPORTS[shift.airport];
+  const mods = opts.mods ?? noMods();
+  const open = new Set(def.open.slice(0, shift.kit.gates + (opts.extra?.gates ?? 0)));
   const state: State = {
-    v: 1,
+    v: 2,
     airport: shift.airport,
     shift: shift.id,
     rng: shift.seed | 0,
     t: 0,
     flights: [],
     vehicles: [],
-    queues: { bags: [], fuel: [], catering: [], tug: [] },
+    queues: { bags: [], loader: [], fuel: [], catering: [], clean: [], mech: [], deice: [], tug: [] },
     holding: [],
-    gates: def.gates.map((g) => ({ open: g.id < shift.kit.gates, flight: -1 })),
+    gates: def.gates.map((g) => ({ open: open.has(g.id), flight: -1 })),
     runway: -1,
-    holdSlots: shift.kit.holdSlots,
+    holdSlots: shift.kit.holdSlots + (opts.extra?.hold ?? 0),
     patience: shift.patience,
+    mods,
+    defJobs: shift.jobs,
+    defAllow: shift.allow,
+    airlines: shift.airlines,
+    endless: !!opts.endless,
+    wave: 0,
     score: 0,
     money: 0,
     streak: 0,
@@ -72,20 +121,90 @@ export function createSim(shift: ShiftDef): State {
     maxHold: 0,
     earlies: [],
     pausedFor: 0,
+    tally: {},
     over: "",
   };
+  addFlights(state, shift.flights);
+  for (const type of VEHICLE_TYPES) {
+    const n = (shift.kit.fleet[type] ?? 0) + (opts.extra?.fleet?.[type] ?? 0);
+    for (let i = 0; i < n; i++) addVehicle(state, type);
+  }
+  return state;
+}
 
-  const used = new Set<string>();
-  shift.flights.forEach((spec, id) => {
-    const airline = spec.airline ?? shift.airlines[Math.floor(rngNext(state) * shift.airlines.length)];
+/** Where a vehicle parks: its slot counts through the first depot, then the second. */
+function homeNode(def: AirportDef, v: { type: VehicleType; slot: number }): number {
+  const a = def.depot[v.type] ?? [];
+  const b = def.depot2[v.type] ?? [];
+  return v.slot < a.length ? a[v.slot] : b[v.slot - a.length];
+}
+
+/** Put one more vehicle on the apron. Returns false when its depot is full. */
+export function addVehicle(state: State, type: VehicleType): boolean {
+  const def = AIRPORTS[state.airport];
+  const a = def.depot[type] ?? [];
+  const b = state.mods.depot2 ? (def.depot2[type] ?? []) : [];
+  const taken = new Set(state.vehicles.filter((v) => v.type === type).map((v) => v.slot));
+  // With a second depot, park alternately so both sides are covered.
+  const order: number[] = [];
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if (i < a.length) order.push(i);
+    if (i < b.length) order.push(a.length + i);
+  }
+  const slot = order.find((s) => !taken.has(s));
+  if (slot === undefined) return false;
+  const p = def.graph.nodes[homeNode(def, { type, slot })];
+  const cap = VEH[type].cap + (state.mods.cap[type] ?? 0);
+  state.vehicles.push({ id: state.vehicles.length, type, slot, st: "idle", x: p.x, y: p.y, a: Math.PI / 2, pts: [], nodes: [], s: 0, load: cap, flight: -1, job: "", t: 0 });
+  return true;
+}
+
+export const vehicleRoom = (state: State, type: VehicleType): number => {
+  const def = AIRPORTS[state.airport];
+  const slots = (def.depot[type]?.length ?? 0) + (state.mods.depot2 ? (def.depot2[type]?.length ?? 0) : 0);
+  return slots - state.vehicles.filter((v) => v.type === type).length;
+};
+
+/** Open the next closed gate. Returns false when all are open. */
+export function openGate(state: State): boolean {
+  const def = AIRPORTS[state.airport];
+  const next = def.open.find((g) => !state.gates[g].open);
+  if (next === undefined) return false;
+  state.gates[next].open = true;
+  return true;
+}
+
+/** How much of a truck's load a job takes. Carts and loaders do one plane per trip. */
+const UNITS: Partial<Record<JobType, Record<Size, number>>> = {
+  bags: { S: 1, M: 1, L: 1 },
+  cargo: { S: 1, M: 1, L: 1 },
+  fuel: { S: 1, M: 2, L: 3 },
+  catering: { S: 1, M: 1, L: 2 },
+  deice: { S: 1, M: 2, L: 3 },
+};
+
+function newJob(type: JobType, size: Size): Job {
+  return { type, st: "todo", t: 0, dur: JOB_DUR[type][size], units: UNITS[type]?.[size] ?? 0, veh: -1, phase: 0, hidden: type === "repair", doneAt: 0 };
+}
+
+/** Add flights to the board (the whole shift at the start, or one more wave of an endless shift). */
+export function addFlights(state: State, specs: FlightSpec[]): void {
+  const used = new Set(state.flights.filter((f) => f.st !== "gone" && f.st !== "diverted").map((f) => f.call));
+  for (const spec of specs) {
+    const id = state.flights.length;
+    const special = spec.special ?? "";
+    const airline = special === "vip" ? "tallis" : special === "med" ? "medic" : spec.cargo && !spec.airline ? "corvane" : (spec.airline ?? state.airlines[Math.floor(rngNext(state) * state.airlines.length)]);
+    const line = AIRLINES[airline];
     let call = "";
-    do call = `${AIRLINES[airline].code} ${100 + Math.floor(rngNext(state) * 800)}`;
+    do call = `${line.code} ${100 + Math.floor(rngNext(state) * 800)}`;
     while (used.has(call));
     used.add(call);
     const size = spec.size ?? "S";
-    const letters = spec.jobs ?? shift.jobs;
-    const jobs: Job[] = SERVICE_JOBS.filter((j) => [...letters].some((l) => JOB_LETTER[l] === j)).map((type) => newJob(type, size));
+    const letters = spec.jobs ?? state.defJobs;
+    const wanted = new Set([...letters].map((l) => JOB_LETTER[l]));
+    const jobs: Job[] = JOB_ORDER.filter((j) => wanted.has(j)).map((type) => newJob(type, size));
     jobs.push(newJob("pushback", size));
+    const allow = spec.allow ?? state.defAllow + SIZE_ALLOW[size] + (line.allow ?? 0) + (spec.quick ? -12 : 0);
     state.flights.push({
       id,
       call,
@@ -94,7 +213,7 @@ export function createSim(shift: ShiftDef): State {
       announceAt: Math.max(0, spec.at - LEAD),
       eta: spec.at,
       arriveAt: spec.at + (spec.shift ?? 0),
-      std: spec.at + (spec.allow ?? shift.allow),
+      std: spec.at + allow + state.mods.allow,
       st: "scheduled",
       gate: -1,
       s: 0,
@@ -105,24 +224,16 @@ export function createSim(shift: ShiftDef): State {
       readyAt: 0,
       offBlockAt: 0,
       quick: !!spec.quick,
+      special,
+      cargo: !!spec.cargo,
+      mult: line.mult ?? 1,
+      patience: special === "med" ? Math.min(20, state.patience) : state.patience,
       retimed: "",
       result: "",
       pts: 0,
+      wave: spec.wave ?? state.wave,
     });
-  });
-
-  let vid = 0;
-  for (const type of VEHICLE_TYPES) {
-    for (let i = 0; i < shift.kit.fleet[type]; i++) {
-      const p = def.graph.nodes[def.depot[type][i]];
-      state.vehicles.push({ id: vid++, type, slot: i, st: "idle", x: p.x, y: p.y, a: Math.PI / 2, pts: [], nodes: [], s: 0, load: VEH[type].cap, flight: -1, job: "", t: 0 });
-    }
   }
-  return state;
-}
-
-function newJob(type: JobType, size: Size): Job {
-  return { type, st: "todo", t: 0, dur: JOB_DUR[type][size], units: type === "pushback" ? 0 : PLANE[size].units, veh: -1 };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -130,7 +241,23 @@ function newJob(type: JobType, size: Size): Job {
 
 export const jobOf = (f: Flight, type: JobType) => f.jobs.find((j) => j.type === type);
 export const serviceDone = (f: Flight) => f.jobs.every((j) => j.type === "pushback" || j.st === "done");
+const done = (f: Flight, type: JobType) => {
+  const j = jobOf(f, type);
+  return !j || j.st === "done";
+};
 const HAS_GATE: Flight["st"][] = ["cleared", "landing", "taxiIn", "atGate"];
+
+/** Has everything happened that this job has to wait for? */
+export function prereqOk(f: Flight, type: JobType): boolean {
+  if (type === "clean") {
+    const pax = jobOf(f, "pax");
+    return !pax || pax.phase >= 1;
+  }
+  if (type === "pax") return done(f, "clean") && done(f, "catering");
+  if (type === "deice") return f.jobs.every((j) => j.type === "deice" || j.type === "pushback" || j.st === "done");
+  if (type === "pushback") return serviceDone(f);
+  return true;
+}
 
 export function canAssign(state: State, f: Flight, gate: number): boolean {
   const def = AIRPORTS[state.airport];
@@ -149,45 +276,63 @@ export function assignGate(state: State, flightId: number, gate: number, ev?: Ev
   return true;
 }
 
+export type Block = "" | "nogate" | "notready" | "taken" | "gettingOff" | "afterCabin" | "notParked";
+
 /** Why a job can't be ordered right now ("" when it can). */
-export function jobBlock(f: Flight, type: JobType): "" | "nogate" | "notready" | "taken" {
+export function jobBlock(f: Flight, type: JobType): Block {
   const job = jobOf(f, type);
-  if (!job || job.st !== "todo") return "taken";
+  if (!job || job.hidden || job.st !== "todo") return "taken";
   if (!HAS_GATE.includes(f.st)) return "nogate";
-  if (type === "pushback" && !(f.st === "atGate" && serviceDone(f))) return "notready";
+  if (type === "pushback") return f.st === "atGate" && serviceDone(f) ? "" : "notready";
+  if (type === "pax") {
+    if (f.st !== "atGate") return "notParked";
+    if (job.phase === 0) return "gettingOff";
+    return prereqOk(f, "pax") ? "" : "afterCabin";
+  }
   return "";
 }
 
 export function orderJob(state: State, flightId: number, type: JobType, ev?: Ev[]): boolean {
   const f = state.flights[flightId];
   if (!f || jobBlock(f, type)) return false;
-  jobOf(f, type)!.st = "queued";
-  state.queues[VEHICLE_FOR[type]].push({ flight: f.id, job: type });
+  const job = jobOf(f, type)!;
+  const veh = VEHICLE_FOR[type];
+  if (veh) {
+    job.st = "queued";
+    state.queues[veh].push({ flight: f.id, job: type });
+  } else {
+    // Boarding: the passengers walk out by themselves.
+    job.st = "working";
+    job.t = 0;
+  }
   ev?.push({ k: "ordered", id: f.id, job: type });
   return true;
 }
 
 /** Move a waiting order to the front of the line. */
 export function rushJob(state: State, flightId: number, type: JobType): boolean {
-  const q = state.queues[VEHICLE_FOR[type]];
+  const veh = VEHICLE_FOR[type];
+  if (!veh) return false;
+  const q = state.queues[veh];
   const i = q.findIndex((o) => o.flight === flightId && o.job === type);
   if (i <= 0) return false;
   q.unshift(q.splice(i, 1)[0]);
   return true;
 }
 
-export function cancelJob(state: State, flightId: number, type: JobType): boolean {
-  const q = state.queues[VEHICLE_FOR[type]];
-  const i = q.findIndex((o) => o.flight === flightId && o.job === type);
-  if (i < 0) return false;
-  q.splice(i, 1);
-  jobOf(state.flights[flightId], type)!.st = "todo";
-  return true;
-}
-
 /** Place of a waiting order in its line (1 = next), or 0. */
 export function queuePlace(state: State, flightId: number, type: JobType): number {
-  return state.queues[VEHICLE_FOR[type]].findIndex((o) => o.flight === flightId && o.job === type) + 1;
+  const veh = VEHICLE_FOR[type];
+  return veh ? state.queues[veh].findIndex((o) => o.flight === flightId && o.job === type) + 1 : 0;
+}
+
+/** The free gate that suits a waiting plane best: one its airline likes, else the smallest that fits, close to the runway exit. */
+export function bestGate(state: State, f: Flight): number {
+  const def = AIRPORTS[state.airport];
+  const free = def.gates.filter((g) => canAssign(state, f, g.id));
+  if (!free.length) return -1;
+  const rank = (g: (typeof free)[number]) => (g.airline === f.airline ? -1000 : 0) + (PLANE[g.size].len - PLANE[f.size].len) * 10 + def.arrive(g.id, f.size).total / 100;
+  return free.reduce((a, b) => (rank(b) < rank(a) ? b : a)).id;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -227,7 +372,7 @@ export function flightPose(def: AirportDef, f: Flight): Pose | null {
   const p = pathAt(path, f.s);
   if (f.st === "pushing") return { x: p.x, y: p.y, a: p.a + Math.PI, alt: 0 };
   let alt = 0;
-  if (f.st === "landing") alt = clamp((def.arrive(f.gate, f.size).touchdown - f.s) / 520, 0, 1);
+  if (f.st === "landing") alt = clamp((def.arrive(f.gate, f.size).touchdown - f.s) / 700, 0, 1);
   if (f.st === "takeoff") alt = clamp((f.s - def.taxiOut(f.gate, f.size).liftoff) / 420, 0, 1);
   return { x: p.x, y: p.y, a: p.a, alt };
 }
@@ -235,13 +380,14 @@ export function flightPose(def: AirportDef, f: Flight): Pose | null {
 const ON_GROUND: Flight["st"][] = ["landing", "taxiIn", "pushing", "taxiOut", "holdShort", "takeoff"];
 
 /** Would moving to distance s2 run into another plane on the taxiways? */
-function blocked(state: State, def: AirportDef, f: Flight, path: Path, s2: number): boolean {
+function blocked(def: AirportDef, moving: Flight[], f: Flight, path: Path, s2: number): boolean {
   const here = pathAt(path, f.s);
   const next = pathAt(path, s2);
-  for (const g of state.flights) {
-    if (g === f || !ON_GROUND.includes(g.st)) continue;
-    const q = flightPose(def, g)!;
-    if (q.alt > 0) continue;
+  for (const g of moving) {
+    if (g === f) continue;
+    const q = flightPose(def, g);
+    // A plane that took off earlier in this tick is no longer in the way.
+    if (!q || q.alt > 0) continue;
     const sep = (PLANE[f.size].len + PLANE[g.size].len) / 2 + 12;
     const probe = pathAt(path, s2 + sep * 0.6);
     // A plane being pushed back also counts where it will end up on the taxi lane.
@@ -258,11 +404,11 @@ function blocked(state: State, def: AirportDef, f: Flight, path: Path, s2: numbe
   return false;
 }
 
-function laneClear(state: State, def: AirportDef, f: Flight): boolean {
-  for (const g of state.flights) {
-    if (g === f || !ON_GROUND.includes(g.st)) continue;
-    const q = flightPose(def, g)!;
-    if (q.alt === 0 && inPushZone(def, f.gate, q)) return false;
+function laneClear(def: AirportDef, moving: Flight[], f: Flight): boolean {
+  for (const g of moving) {
+    if (g === f) continue;
+    const q = flightPose(def, g);
+    if (q && q.alt === 0 && inPushZone(def, f.gate, f.size, q, g.size)) return false;
   }
   return true;
 }
@@ -270,13 +416,20 @@ function laneClear(state: State, def: AirportDef, f: Flight): boolean {
 // ---------------------------------------------------------------------------------------------
 // One tick.
 
+const FINISHED: Flight["st"][] = ["gone", "diverted"];
+
 export function step(state: State, dt: number, ev: Ev[]): void {
   if (state.over) return;
   const def = AIRPORTS[state.airport];
   state.t += dt;
   const t = state.t;
+  const moving: Flight[] = [];
+  let allDone = true;
 
   for (const f of state.flights) {
+    if (FINISHED.includes(f.st)) continue;
+    allDone = false;
+    if (ON_GROUND.includes(f.st)) moving.push(f);
     if (f.st === "scheduled" && t >= f.announceAt) {
       f.st = "inbound";
       ev.push({ k: "announce", id: f.id });
@@ -298,21 +451,27 @@ export function step(state: State, dt: number, ev: Ev[]): void {
         ev.push({ k: "arrive", id: f.id });
       }
     }
-    if (f.st === "holding" && t - f.holdSince > state.patience) {
-      f.st = "diverted";
-      f.result = "diverted";
-      state.holding.splice(state.holding.indexOf(f.id), 1);
-      state.diverted++;
-      state.streak = 0;
-      state.money -= 300;
-      state.maxHold = Math.max(state.maxHold, state.patience);
-      ev.push({ k: "diverted", id: f.id });
+    if (f.st === "holding") {
+      if (t - f.holdSince > f.patience) {
+        f.st = "diverted";
+        f.result = "diverted";
+        state.holding.splice(state.holding.indexOf(f.id), 1);
+        state.diverted++;
+        state.streak = 0;
+        state.money -= f.special ? 600 : 300;
+        state.maxHold = Math.max(state.maxHold, f.patience);
+        ev.push({ k: "diverted", id: f.id });
+      } else if (state.mods.autoGate && t - f.holdSince > 4) {
+        const g = bestGate(state, f);
+        if (g >= 0) assignGate(state, f.id, g, ev);
+      }
     }
+    if (f.st === "atGate") tickGate(state, f, dt, ev);
   }
 
   // Departures get the runway first; then the plane that has waited longest for it.
   if (state.runway < 0) {
-    const dep = state.flights.find((f) => f.st === "holdShort");
+    const dep = moving.find((f) => f.st === "holdShort");
     if (dep) {
       state.runway = dep.id;
       dep.st = "takeoff";
@@ -326,28 +485,71 @@ export function step(state: State, dt: number, ev: Ev[]): void {
         state.runway = id;
         f.st = "landing";
         f.s = 0;
+        moving.push(f);
       }
     }
   }
 
-  for (const f of state.flights) moveFlight(state, def, f, dt, ev);
-  for (const type of VEHICLE_TYPES) dispatch(state, def, type);
-  for (const v of state.vehicles) moveVehicle(state, def, v, dt, ev);
+  for (const f of moving) moveFlight(state, def, moving, f, dt, ev);
+  for (const type of VEHICLE_TYPES) if (state.queues[type].length) dispatch(state, def, type);
+  for (const v of state.vehicles) moveVehicle(state, def, moving, v, dt, ev);
 
-  if (state.flights.every((f) => f.st === "gone" || f.st === "diverted")) {
+  if (allDone && !state.endless && state.flights.length) {
     state.over = "won";
     ev.push({ k: "over", won: true });
   }
 }
 
-function moveFlight(state: State, def: AirportDef, f: Flight, dt: number, ev: Ev[]): void {
+/** What happens at the stand without a vehicle: passengers, faults, de-icing wearing off. */
+function tickGate(state: State, f: Flight, dt: number, ev: Ev[]): void {
+  for (const job of f.jobs) {
+    if (job.type === "pax") {
+      if (job.phase === 0) {
+        job.st = "working";
+        job.t += dt * (state.mods.work.pax ?? 1);
+        if (job.t >= job.dur) {
+          job.phase = 1;
+          job.st = "todo";
+          job.t = 0;
+          job.dur *= BOARD;
+          ev.push({ k: "paxOff", id: f.id });
+        }
+      } else if (job.st === "working") {
+        job.t += dt * (state.mods.work.pax ?? 1);
+        if (job.t >= job.dur) finishJob(state, f, job, ev);
+      }
+    } else if (job.type === "repair" && job.hidden) {
+      job.hidden = false;
+      ev.push({ k: "fault", id: f.id });
+    } else if (job.type === "deice" && job.st === "done" && jobOf(f, "pushback")!.st === "todo" && state.t - job.doneAt > HOLDOVER) {
+      job.st = "todo";
+      job.t = 0;
+      f.readyAt = 0;
+      ev.push({ k: "deiceExpired", id: f.id });
+    }
+  }
+  if (state.mods.autoTug && f.readyAt && jobOf(f, "pushback")!.st === "todo") orderJob(state, f.id, "pushback", ev);
+}
+
+function finishJob(state: State, f: Flight, job: Job, ev: Ev[]): void {
+  job.st = "done";
+  job.doneAt = state.t;
+  if (job.type === "repair") state.tally.repair = (state.tally.repair ?? 0) + 1;
+  ev.push({ k: "jobDone", id: f.id, job: job.type });
+  if (serviceDone(f) && f.st === "atGate" && !f.readyAt) {
+    f.readyAt = state.t;
+    ev.push({ k: "ready", id: f.id });
+  }
+}
+
+function moveFlight(state: State, def: AirportDef, moving: Flight[], f: Flight, dt: number, ev: Ev[]): void {
   switch (f.st) {
     case "landing": {
       const p = def.arrive(f.gate, f.size);
       const wasAir = f.s < p.touchdown;
-      f.v = f.s < p.touchdown ? APPROACH : f.s < p.exit ? APPROACH - ((f.s - p.touchdown) / (p.exit - p.touchdown)) * (APPROACH - TAXI) : TAXI;
+      f.v = f.s < p.touchdown ? Math.max(APPROACH, p.touchdown / 5.5) : f.s < p.exit ? APPROACH - ((f.s - p.touchdown) / (p.exit - p.touchdown)) * (APPROACH - TAXI) : TAXI;
       // Once it turns off the runway it queues behind planes on the taxiway like everyone else.
-      if (f.s < p.exit || !blocked(state, def, f, p, f.s + f.v * dt)) f.s += f.v * dt;
+      if (f.s < p.exit || !blocked(def, moving, f, p, f.s + f.v * dt)) f.s += f.v * dt;
       if (wasAir && f.s >= p.touchdown) ev.push({ k: "landed", id: f.id });
       if (f.s >= p.clear) {
         f.st = "taxiIn";
@@ -358,12 +560,15 @@ function moveFlight(state: State, def: AirportDef, f: Flight, dt: number, ev: Ev
     case "taxiIn": {
       const p = def.arrive(f.gate, f.size);
       const s2 = Math.min(p.total, f.s + TAXI * dt);
-      if (!blocked(state, def, f, p, s2)) f.s = s2;
+      if (!blocked(def, moving, f, p, s2)) f.s = s2;
       if (f.s >= p.total) {
         f.st = "atGate";
         f.atGateAt = state.t;
         ev.push({ k: "atGate", id: f.id });
-        if (serviceDone(f)) markReady(state, f, ev);
+        if (serviceDone(f)) {
+          f.readyAt = state.t;
+          ev.push({ k: "ready", id: f.id });
+        }
       }
       break;
     }
@@ -385,7 +590,7 @@ function moveFlight(state: State, def: AirportDef, f: Flight, dt: number, ev: Ev
     case "taxiOut": {
       const p = def.taxiOut(f.gate, f.size);
       const s2 = Math.min(p.holdShort, f.s + TAXI * dt);
-      if (!blocked(state, def, f, p, s2)) f.s = s2;
+      if (!blocked(def, moving, f, p, s2)) f.s = s2;
       if (f.s >= p.holdShort) f.st = "holdShort";
       break;
     }
@@ -401,12 +606,6 @@ function moveFlight(state: State, def: AirportDef, f: Flight, dt: number, ev: Ev
       break;
     }
   }
-}
-
-function markReady(state: State, f: Flight, ev: Ev[]): void {
-  if (f.readyAt) return;
-  f.readyAt = state.t;
-  ev.push({ k: "ready", id: f.id });
 }
 
 /** Hand the waiting orders of one kind to free vehicles, first come first served. */
@@ -448,7 +647,7 @@ function planRoute(def: AirportDef, v: Vehicle, target: number): { pts: Pt[]; no
   const here = { x: v.x, y: v.y };
   const opts: { via: number; d: number }[] = [];
   if (v.st === "idle" || v.pts.length < 2) {
-    const home = def.depot[v.type][v.slot];
+    const home = homeNode(def, v);
     opts.push({ via: home, d: roadDist(g, home, target) });
   } else {
     const i = segAt(makePath(v.pts), v.s);
@@ -468,7 +667,7 @@ function planRoute(def: AirportDef, v: Vehicle, target: number): { pts: Pt[]; no
 }
 
 function sendHome(def: AirportDef, v: Vehicle, prePts: Pt[] = [], preNodes: number[] = []): void {
-  const home = def.depot[v.type][v.slot];
+  const home = homeNode(def, v);
   if (prePts.length) {
     const from = preNodes[preNodes.length - 1];
     const nodes = route(def.graph, from, home);
@@ -486,11 +685,13 @@ function sendHome(def: AirportDef, v: Vehicle, prePts: Pt[] = [], preNodes: numb
   v.job = "";
 }
 
-function moveVehicle(state: State, def: AirportDef, v: Vehicle, dt: number, ev: Ev[]): void {
+function moveVehicle(state: State, def: AirportDef, moving: Flight[], v: Vehicle, dt: number, ev: Ev[]): void {
   const spec = VEH[v.type];
+  const cap = spec.cap + (state.mods.cap[v.type] ?? 0);
+  if (v.st === "idle") return;
   if (v.st === "toJob" || v.st === "toDepot") {
     const path = makePath(v.pts);
-    v.s = Math.min(path.total, v.s + spec.speed * dt);
+    v.s = Math.min(path.total, v.s + spec.speed * state.mods.drive * dt);
     const p = pathAt(path, v.s);
     v.x = p.x;
     v.y = p.y;
@@ -499,7 +700,7 @@ function moveVehicle(state: State, def: AirportDef, v: Vehicle, dt: number, ev: 
     if (v.st === "toJob") {
       v.st = "waiting";
       jobOf(state.flights[v.flight], v.job as JobType)!.st = "ready";
-    } else if (v.load < spec.cap) {
+    } else if (v.load < cap) {
       v.st = "refill";
       v.t = 0;
     } else {
@@ -510,44 +711,41 @@ function moveVehicle(state: State, def: AirportDef, v: Vehicle, dt: number, ev: 
   if (v.st === "refill") {
     v.t += dt;
     if (v.t >= spec.refill) {
-      v.load = spec.cap;
+      v.load = cap;
       v.st = "idle";
     }
     return;
   }
+  const f = state.flights[v.flight];
   if (v.st === "waiting") {
-    const f = state.flights[v.flight];
-    if (f.st !== "atGate") return;
+    if (f.st !== "atGate" || !prereqOk(f, v.job as JobType)) return;
     v.st = "working";
     jobOf(f, v.job as JobType)!.st = "working";
     ev.push({ k: "jobStart", id: f.id, job: v.job as JobType });
     return;
   }
   if (v.st === "working") {
-    const f = state.flights[v.flight];
     const job = jobOf(f, v.job as JobType)!;
-    job.t = Math.min(job.dur, job.t + dt);
+    job.t = Math.min(job.dur, job.t + dt * (state.mods.work[job.type] ?? 1));
     if (job.t < job.dur) return;
     if (job.type === "pushback") {
       // Hooked up: go as soon as the taxi lane behind the plane is free.
-      if (!laneClear(state, def, f)) return;
+      if (!laneClear(def, moving, f)) return;
       job.st = "done";
       v.st = "pushing";
       f.st = "pushing";
       f.s = 0;
       f.offBlockAt = state.t;
-      scoreDeparture(state, f, ev);
+      moving.push(f);
+      scoreDeparture(state, def, f, ev);
       return;
     }
-    job.st = "done";
     v.load -= job.units;
-    ev.push({ k: "jobDone", id: f.id, job: job.type });
-    if (serviceDone(f)) markReady(state, f, ev);
+    finishJob(state, f, job, ev);
     sendHome(def, v);
     return;
   }
   if (v.st === "pushing") {
-    const f = state.flights[v.flight];
     const pose = flightPose(def, f);
     if (!pose) return;
     const reach = PLANE[f.size].len / 2 + 23;
@@ -559,10 +757,11 @@ function moveVehicle(state: State, def: AirportDef, v: Vehicle, dt: number, ev: 
 
 export const multiplier = (streak: number) => 1 + 0.25 * Math.min(streak, 8);
 
-function scoreDeparture(state: State, f: Flight, ev: Ev[]): void {
+function scoreDeparture(state: State, def: AirportDef, f: Flight, ev: Ev[]): void {
   const early = f.std - state.t;
-  const base = PLANE[f.size].pts;
-  const fee = PLANE[f.size].fee;
+  const home = def.gates[f.gate].airline === f.airline ? 1.25 : 1;
+  const base = PLANE[f.size].pts * f.mult * home;
+  const fee = PLANE[f.size].fee * f.mult * home;
   let mult = 1;
   if (early >= 0) {
     mult = multiplier(state.streak);
@@ -573,12 +772,17 @@ function scoreDeparture(state: State, f: Flight, ev: Ev[]): void {
     state.onTime++;
     state.earlies.push(early);
     state.money += Math.round(fee * 1.25);
+    if (f.special) state.tally[f.special] = (state.tally[f.special] ?? 0) + 1;
+    if (f.size === "L") state.tally.wide = (state.tally.wide ?? 0) + 1;
+    if (f.cargo) state.tally.cargo = (state.tally.cargo ?? 0) + 1;
+    if (home > 1) state.tally.home = (state.tally.home ?? 0) + 1;
+    if (jobOf(f, "deice")) state.tally.deice = (state.tally.deice ?? 0) + 1;
   } else {
-    f.pts = Math.max(10, Math.round(base * 0.4 + 2 * early));
+    f.pts = Math.max(10, Math.round(PLANE[f.size].pts * 0.4 + 2 * early));
     f.result = "late";
     state.streak = 0;
     state.late++;
-    state.money += Math.round(fee * Math.max(0.5, 1 + 0.02 * early));
+    state.money += Math.round(PLANE[f.size].fee * Math.max(0.5, 1 + 0.02 * early)) - (f.special === "vip" ? 400 : 0);
   }
   state.score += f.pts;
   ev.push({ k: "offBlock", id: f.id, early, pts: f.pts, mult });
