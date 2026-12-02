@@ -1,0 +1,12 @@
+{
+  "title": "Pushback",
+  "slug": "pushback",
+  "description": "Run the ground crew of a busy airport. Assign gates, send fuel, baggage and catering trucks, and push every plane back on time.",
+  "description_de": "Leite die Bodencrew eines Flughafens. Vergib Gates, schick Tankwagen, Gepäck und Catering los und bring jedes Flugzeug pünktlich raus.",
+  "controls": "Tap or click a plane or flight card, then a gate or a job. Space pauses, Tab picks the next plane, 1 to 4 press the buttons.",
+  "category": "strategy",
+  "engine": "TypeScript",
+  "folder": "dist",
+  "score_order": "high",
+  "score_format": "points"
+}
