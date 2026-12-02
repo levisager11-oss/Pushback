@@ -1,0 +1,47 @@
+# Pushback: what was decided and what comes next
+
+Decisions from the planning questions (2 December 2026). The working title was Turnaround; the game is called Pushback.
+
+## The game
+
+- Top-down 2D apron, clean flat vector look. Real-time with a free pause; orders still work while paused. On the high-score lists a small bonus rewards playing without pausing much.
+- The player is the dispatcher: tap a plane, pick a job, the nearest free truck goes. Orders wait in line when no truck is free and can be rushed to the front.
+- Trucks really drive, so distance matters; fuel and catering trucks refill at their depot. Trucks don't block each other.
+- Jobs: gates, fuel, bags, catering, pushback tug, passengers, cabin cleaning, de-icing, repairs. A few logical rules on order (passengers off before cleaning, cleaning and catering before boarding, everything before the tug).
+- Three plane sizes with matching gates; six to eight believable made-up airlines with their own colours and wishes.
+- Surprises: schedule trouble (early, late, quick turns, gate clashes) and special flights (VIP, medical, wide-body, cargo). No weather events; snow and night belong to an airport.
+- Runway shown with light rules: one plane at a time, the player doesn't steer.
+- Late planes keep their gate, arrivals circle in a visible holding pattern. The shift ends when a plane arrives and the pattern is full; planes that wait too long divert and cost money.
+- Score rewards on-time streaks (a multiplier that a late plane resets), early departures and special flights.
+- Every arrival gets its gate from the player; a suggested gate is a late upgrade.
+- Easy to finish, hard to master. Three stars and one bonus goal per shift. Light flavour: a duty chief and airline messages.
+
+## Modes and progress
+
+- Campaign: 6 airports, about 40 shifts of around 5 minutes (island strip, regional, winter, city hub, night cargo hub, international hub). New jobs are taught by playing.
+- Endless shift: fixed kit for everyone, pick 1 of 3 bonuses per wave.
+- Free play: set up your own shift on any unlocked airport; uses upgrades, earns nothing.
+- Money buys vehicles and build-out per airport, and crew skills and automation helpers company-wide.
+- A logbook with lifetime stats. A closed shift can be resumed.
+- No daily challenge and no Toki cosmetics for now.
+
+## Screens and sound
+
+- Phones count as much as wide screens: upright and sideways layouts, pan and pinch-zoom on big airports.
+- Settings: separate volume sliders with radio subtitles, game speed, left-hand mode.
+- Sound from ElevenLabs: effects, layered music and radio voices, within 10,000 credits. The game ships with simple placeholder sounds until then.
+- English only, with every text in `src/strings.ts` so another language can follow.
+
+## Toki
+
+- High-score lists: endless with the fixed kit (main list), endless with your own airport, and one per campaign airport.
+- 20 to 30 achievements, and stats moments.
+- The developer adds the game from GitHub; `toki.json` describes it.
+
+## Order of work
+
+1. Island strip with the full core loop (done).
+2. Upgrades and shop, then airports 2 to 6.
+3. Endless shift and free play.
+4. ElevenLabs sound and the settings page.
+5. Toki lists, achievements, cover and screenshots; a full quality pass; then it goes live.
