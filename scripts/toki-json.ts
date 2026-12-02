@@ -24,7 +24,7 @@ const toki = {
     "Music, sound and radio voices",
   ],
   cover_image: "toki/cover.jpg",
-  screenshots: ["toki/shot-1.jpg", "toki/shot-2.jpg", "toki/shot-3.jpg", "toki/shot-4.jpg"],
+  screenshots: ["toki/shot-1.jpg", "toki/shot-2.jpg", "toki/shot-3.jpg", "toki/shot-4.jpg", "toki/shot-5.jpg", "toki/shot-6.jpg"],
   score_order: "high",
   score_format: "points",
   boards: [
