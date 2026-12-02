@@ -18,6 +18,7 @@ export const T = {
   restart: "Restart shift",
   quit: "Leave shift",
   menu: "Menu",
+  wholeAirport: "Show the whole airport",
   paused: "Paused",
   pausedHint: "You can still give orders",
   comingNext: "Coming next",

@@ -1,6 +1,7 @@
 // One shift being played (or shown as a demo behind the menus).
 
 import { sfx } from "./audio/sfx";
+import { svg } from "./render/icons";
 import { Scene } from "./render/scene";
 import { AIRPORTS } from "./sim/airport";
 import { botStep, newBot, type Bot } from "./sim/bot";
@@ -43,6 +44,7 @@ export class Game implements HudHost {
   private bot: Bot | null;
   private coach: Coach | null = null;
   private banner: HTMLElement;
+  private fitBtn: HTMLElement;
   private sinceSave = 0;
   private overAt = -1;
   private ended = false;
@@ -71,7 +73,13 @@ export class Game implements HudHost {
     this.banner = document.createElement("div");
     this.banner.className = "banner";
     this.banner.innerHTML = `<b>${T.paused}</b><span>${T.pausedHint}</span>`;
-    apron.append(canvas, this.banner);
+    // Shown while the view is zoomed in: one tap brings the whole airport back.
+    this.fitBtn = document.createElement("button");
+    this.fitBtn.className = "fitbtn";
+    this.fitBtn.setAttribute("aria-label", T.wholeAirport);
+    this.fitBtn.innerHTML = svg("fit");
+    this.fitBtn.onclick = () => this.scene.fit();
+    apron.append(canvas, this.banner, this.fitBtn);
     this.scene = new Scene(canvas, AIRPORTS[this.shift.airport]);
     this.hud = new Hud(this);
     this.el.append(this.hud.top, apron, this.hud.strip, this.hud.actions);
@@ -260,6 +268,7 @@ export class Game implements HudHost {
     if (sel && sel.st !== "holding" && !HAS_GATE.includes(sel.st)) this.sel = -1;
 
     this.banner.classList.toggle("show", this.paused && !this.covered && !this.state.over);
+    this.fitBtn.classList.toggle("show", this.scene.zoomed && !this.opts.demo);
     this.scene.draw(this.state, this.sel, this.time, running || this.opts.demo ? dt : 0, this.paused && !this.covered);
     if (!this.opts.demo) this.hud.update();
 
