@@ -14,8 +14,8 @@ import { Coach } from "./ui/coach";
 import { Hud, type HudHost } from "./ui/hud";
 
 const STEP = 1 / 60;
-// For testing: ?speed=4 runs the clock faster.
-const TEST_SPEED = Math.min(8, Math.max(0.25, Number(new URLSearchParams(location.search).get("speed")) || 1));
+// For testing: ?speed=4 runs the clock faster (never slower: that would make high scores easy).
+const TEST_SPEED = Math.min(8, Math.max(1, Number(new URLSearchParams(location.search).get("speed")) || 1));
 const HAS_GATE = ["cleared", "landing", "taxiIn", "atGate"];
 
 export interface GameOpts {
@@ -60,7 +60,6 @@ export class Game implements HudHost {
   private offering = false;
   private subUntil = 0;
   private sinceSave = 0;
-  private overAt = -1;
   private ended = false;
   private busyFor = 0;
   private pointers = new Map<number, { x: number; y: number; sx: number; sy: number; moved: boolean }>();
@@ -71,7 +70,7 @@ export class Game implements HudHost {
     this.shift = opts.shift;
     this.demo = opts.mode === "demo";
     this.state = opts.resume ?? createSim(opts.shift, { ...opts.sim, endless: opts.mode === "endless" || opts.mode === "endlessOwn" });
-    if (this.state.endless && !this.state.flights.length) nextWave(this.state, 3);
+    if (this.state.endless && !this.state.flights.length) nextWave(this.state, 4);
     this.bot = this.demo ? newBot(0.9) : null;
     if (this.bot && !opts.resume) {
       // Start the demo in the middle of the action.
@@ -96,13 +95,14 @@ export class Game implements HudHost {
     this.fitBtn.className = "fitbtn";
     this.fitBtn.setAttribute("aria-label", T.wholeAirport);
     this.fitBtn.innerHTML = svg("fit");
-    this.fitBtn.onclick = () => this.scene.fit();
+    this.fitBtn.onclick = () => (this.scene.zoomed ? this.scene.fit() : this.scene.home());
     this.subs = document.createElement("div");
     this.subs.className = "subs";
     this.cardsEl = document.createElement("div");
     this.cardsEl.className = "wavecards";
     apron.append(canvas, this.banner, this.subs, this.fitBtn);
     this.scene = new Scene(canvas, def);
+    this.scene.setOpenGates(this.state.gates.flatMap((g, i) => (g.open ? [i] : [])));
     this.hud = new Hud(this);
     this.el.append(this.hud.top, apron, this.hud.strip, this.hud.actions, this.cardsEl);
     root.append(this.el);
@@ -135,6 +135,9 @@ export class Game implements HudHost {
   // ----- What the player does ---------------------------------------------------------------
 
   select(id: number): void {
+    const f = this.state.flights[id];
+    // On a zoomed view, bring the plane's stand on screen.
+    if (f && f.gate >= 0 && this.scene.zoomed) this.scene.reveal(this.scene.def.stand(f.gate, f.size));
     if (this.sel === id) return;
     this.sel = id;
     if (id >= 0) sfx.select();
@@ -276,7 +279,8 @@ export class Game implements HudHost {
   private offer(): void {
     this.offering = true;
     this.paused = false;
-    const cards = drawCards(this.state);
+    if (!this.state.offer.length) this.state.offer = drawCards(this.state);
+    const cards = this.state.offer;
     this.cardsEl.innerHTML = `<div class="wavebox"><h3>${T.endless.waveDone(this.state.wave + 1)}</h3><p>${T.endless.pick}</p><div class="wcards">${cards
       .map((c, i) => {
         const t = cardText(c);
@@ -289,6 +293,7 @@ export class Game implements HudHost {
       const b = (e.target as HTMLElement).closest<HTMLElement>("[data-i]");
       if (!b) return;
       applyCard(this.state, cards[Number(b.dataset.i)]);
+      this.state.offer = [];
       this.state.wave++;
       nextWave(this.state);
       this.offering = false;
@@ -314,7 +319,7 @@ export class Game implements HudHost {
         step(this.state, STEP, ev);
         this.acc -= STEP;
       }
-    } else if (this.paused && !this.covered) this.state.pausedFor += dt;
+    } else if ((this.paused || this.covered) && !this.state.over && !this.offering) this.state.pausedFor += dt; // the menu counts as a pause too
     this.react(ev);
     if (this.state.endless && !this.state.over && !this.offering && !this.demo && waveDone(this.state)) this.offer();
 
@@ -323,21 +328,18 @@ export class Game implements HudHost {
     if (sel && sel.st !== "holding" && !HAS_GATE.includes(sel.st)) this.sel = -1;
 
     this.banner.classList.toggle("show", this.paused && !this.covered && !this.state.over);
-    this.fitBtn.classList.toggle("show", this.scene.zoomed && !this.demo);
+    this.fitBtn.classList.toggle("show", (this.scene.zoomed || this.scene.homeIsCloser) && !this.demo);
     this.subs.classList.toggle("show", this.time < this.subUntil && !this.paused);
-    this.scene.draw(this.state, this.sel, this.time, running || this.demo ? dt : 0, this.paused && !this.covered);
+    this.scene.draw(this.state, this.sel, this.time, running || this.demo ? dt : 0, this.paused && !this.covered, dt);
     if (!this.demo) {
       this.hud.update();
       this.tuneMusic(dt);
     }
 
     if (this.state.over && !this.ended) {
-      // Let the last moment sink in before the results come up.
-      if (this.overAt < 0) this.overAt = this.time;
-      if (this.time - this.overAt > (this.state.over === "lost" ? 1.400 : 0.7)) {
-        this.ended = true;
-        this.opts.onOver(this.state);
-      }
+      // Hand the result over at once, so closing the page now can't lose it or bring the shift back.
+      this.ended = true;
+      this.opts.onOver(this.state);
     }
     if (!this.demo && !this.state.over) {
       this.sinceSave += dt;
@@ -354,6 +356,17 @@ export class Game implements HudHost {
     this.busyFor = busy ? Math.min(6, this.busyFor + dt) : Math.max(0, this.busyFor - dt * 0.5);
     if (this.busyFor > 4) music("busy");
     else if (this.busyFor < 1) music("calm");
+  }
+
+  /** Settings changed from the menu while the shift is open. */
+  applySettings(lefty: boolean, subs: boolean): void {
+    this.el.classList.toggle("lefty", lefty);
+    this.opts.subs = subs;
+  }
+
+  /** Time the page was hidden counts as a pause. */
+  addPause(seconds: number): void {
+    if (!this.state.over) this.state.pausedFor += seconds;
   }
 
   saveNow(): void {

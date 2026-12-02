@@ -51,7 +51,7 @@ const onBoard = (id: keyof typeof T.coach, test: (f: Flight) => boolean, secs = 
 
 const SCRIPTS: Record<string, Step[]> = {
   basics: [
-    { id: "tapPlane", text: T.coach.tapPlane, freeze: true, when: (g) => !!firstHolding(g), done: (g) => selected(g)?.st === "holding", target: (g) => g.hud.cardOf(firstHolding(g)?.id ?? -1) },
+    { id: "tapPlane", text: T.coach.tapPlane, freeze: true, when: (g) => !!firstHolding(g) && !g.state.mods.autoGate, done: (g) => selected(g)?.st === "holding", target: (g) => g.hud.cardOf(firstHolding(g)?.id ?? -1) },
     { id: "tapGate", text: T.coach.tapGate, freeze: true, when: (g) => selected(g)?.st === "holding", done: (g) => !!selected(g) && HAS_GATE.includes(selected(g)!.st), target: (g) => g.hud.button("[data-gate]:not([disabled])") },
     {
       id: "orderBags",
@@ -69,7 +69,7 @@ const SCRIPTS: Record<string, Step[]> = {
       id: "pushback",
       text: T.coach.pushback,
       freeze: true,
-      when: (g) => !!readyOne(g),
+      when: (g) => !!readyOne(g) && !g.state.mods.autoTug,
       done: (g) => !readyOne(g),
       target: (g) => (selected(g) === readyOne(g) ? g.hud.button('[data-job="pushback"]') : g.hud.cardOf(readyOne(g)?.id ?? -1)),
     },

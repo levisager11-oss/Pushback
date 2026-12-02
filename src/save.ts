@@ -94,6 +94,8 @@ export interface ShiftSave {
   mode: Mode;
   /** Free play: what the player set up. */
   free?: unknown;
+  /** Started at relaxed speed: stays off the high-score lists however it is finished. */
+  relaxed?: boolean;
 }
 
 export function loadShift(): ShiftSave | null {

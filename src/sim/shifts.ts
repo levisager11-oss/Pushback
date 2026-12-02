@@ -202,7 +202,7 @@ const COUNTRY_SHIFTS = build("country", 2100, [
     bonus: { k: "score", n: 5800 },
   },
   {
-    name: "Delays and dashes", gates: 5, fleet: { bags: 2, fuel: 1, catering: 1, clean: 2, tug: 1 }, jobs: "bpl", some: { f: 0.7, c: 0.6 }, sizes: "SSM", allow: 76,
+    name: "Delays and dashes", gates: 5, fleet: { bags: 2, fuel: 1, catering: 1, clean: 2, tug: 1 }, jobs: "bpl", some: { f: 0.7, c: 0.6 }, sizes: "SSM", allow: 74,
     airlines: ["brightwater", "fenwick", "kiteline", "aldera"],
     waves: [{ start: 3, n: 4, gap: 15, trouble: 0.4 }, { start: 85, n: 4, gap: 15, trouble: 0.4, quick: 0.25 }, { start: 175, n: 5, gap: 14, trouble: 0.3, quick: 0.2 }],
     bonus: { k: "early", n: 6, sec: 12 },
@@ -235,19 +235,19 @@ const WINTER_SHIFTS = build("winter", 3100, [
     bonus: { k: "hold", sec: 8 },
   },
   {
-    name: "Ice and dash", gates: 4, fleet: { bags: 2, fuel: 1, catering: 1, clean: 2, deice: 1, tug: 1 }, jobs: "bpld", some: { f: 0.7, c: 0.55 }, sizes: "SMM", allow: 80,
+    name: "Ice and dash", gates: 4, fleet: { bags: 2, fuel: 1, catering: 1, clean: 2, deice: 1, tug: 1 }, jobs: "bpld", some: { f: 0.7, c: 0.55 }, sizes: "SMM", allow: 78,
     airlines: ["norrvik", "fenwick", "kiteline", "aldera"],
     waves: [{ start: 3, n: 4, gap: 16, quick: 0.25 }, { start: 100, n: 4, gap: 16, quick: 0.25 }, { start: 200, n: 4, gap: 15, quick: 0.25 }],
     bonus: { k: "streak", n: 9 },
   },
   {
-    name: "Whiteout timetable", gates: 5, fleet: { bags: 2, fuel: 2, catering: 1, clean: 2, deice: 2, tug: 1 }, jobs: "bpld", some: { f: 0.7, c: 0.55 }, sizes: "SMM", allow: 84,
+    name: "Whiteout timetable", gates: 5, fleet: { bags: 2, fuel: 2, catering: 1, clean: 2, deice: 2, tug: 1 }, jobs: "bpld", some: { f: 0.7, c: 0.55 }, sizes: "SMM", allow: 78,
     airlines: ["norrvik", "fenwick", "kiteline", "aldera"],
     waves: [{ start: 3, n: 4, gap: 15, trouble: 0.4 }, { start: 95, n: 4, gap: 15, trouble: 0.4, quick: 0.2 }, { start: 190, n: 5, gap: 14, trouble: 0.4 }],
     bonus: { k: "early", n: 7, sec: 10 },
   },
   {
-    name: "Blizzard rush", gates: 5, fleet: { bags: 2, fuel: 2, catering: 1, clean: 2, deice: 2, tug: 2 }, jobs: "bpld", some: { f: 0.75, c: 0.6 }, sizes: "SMM", allow: 72,
+    name: "Blizzard rush", gates: 5, fleet: { bags: 2, fuel: 2, catering: 1, clean: 2, deice: 2, tug: 2 }, jobs: "bpld", some: { f: 0.75, c: 0.6 }, sizes: "SMM", allow: 74,
     airlines: ["norrvik", "fenwick", "kiteline", "aldera"],
     waves: [{ start: 3, n: 5, gap: 14, trouble: 0.2 }, { start: 95, n: 5, gap: 14, trouble: 0.3, quick: 0.2 }, { start: 190, n: 5, gap: 13, trouble: 0.3, quick: 0.2 }],
     bonus: { k: "nolate" },
@@ -262,7 +262,7 @@ const CITY_SHIFTS = build("city", 4100, [
     bonus: { k: "streak", n: 7 },
   },
   {
-    name: "Technical trouble", gates: 4, fleet: { bags: 2, fuel: 1, catering: 1, clean: 2, mech: 1, tug: 1 }, jobs: "bpl", some: { f: 0.7, c: 0.6 }, sizes: "SMM", allow: 76,
+    name: "Technical trouble", gates: 4, fleet: { bags: 2, fuel: 1, catering: 1, clean: 2, mech: 1, tug: 1 }, jobs: "bpl", some: { f: 0.7, c: 0.6 }, sizes: "SMM", allow: 74,
     airlines: ["aldera", "kiteline", "fenwick", "brightwater"], coach: "repair",
     waves: [{ start: 3, n: 3, gap: 18, fault: 0.4 }, { start: 95, n: 4, gap: 17, fault: 0.3 }, { start: 195, n: 4, gap: 16, fault: 0.3 }],
     bonus: { k: "early", n: 4, sec: 12 },
@@ -307,13 +307,13 @@ const NIGHT_SHIFTS = build("night", 5100, [
     bonus: { k: "streak", n: 6 },
   },
   {
-    name: "Heavy freight", gates: 3, fleet: { loader: 2, fuel: 2, tug: 1 }, jobs: "g", some: { f: 0.75 }, sizes: "MML", allow: 46,
+    name: "Heavy freight", gates: 3, fleet: { loader: 2, fuel: 2, tug: 1 }, jobs: "g", some: { f: 0.75 }, sizes: "MML", allow: 48,
     airlines: ["corvane", "fenwick"],
     waves: [{ start: 3, n: 3, gap: 17, cargo: 1 }, { start: 80, n: 3, gap: 17, cargo: 1 }, { start: 160, n: 4, gap: 16, cargo: 1 }],
     bonus: { k: "early", n: 4, sec: 12 },
   },
   {
-    name: "Overnight express", gates: 3, fleet: { loader: 3, fuel: 2, tug: 1 }, jobs: "g", some: { f: 0.75 }, sizes: "MML", allow: 60,
+    name: "Overnight express", gates: 3, fleet: { loader: 3, fuel: 2, tug: 1 }, jobs: "g", some: { f: 0.75 }, sizes: "MML", allow: 58,
     airlines: ["corvane", "fenwick"],
     waves: [{ start: 3, n: 4, gap: 15, cargo: 1, quick: 0.3 }, { start: 85, n: 4, gap: 15, cargo: 1, quick: 0.3 }, { start: 170, n: 4, gap: 14, cargo: 1, quick: 0.3 }],
     bonus: { k: "streak", n: 9 },
@@ -331,7 +331,7 @@ const NIGHT_SHIFTS = build("night", 5100, [
     bonus: { k: "early", n: 8, sec: 8 },
   },
   {
-    name: "Dawn deadline", gates: 5, fleet: { loader: 4, fuel: 3, mech: 1, tug: 2 }, jobs: "g", some: { f: 0.8 }, sizes: "MLL", allow: 58,
+    name: "Dawn deadline", gates: 5, fleet: { loader: 3, fuel: 3, mech: 1, tug: 2 }, jobs: "g", some: { f: 0.8 }, sizes: "MLL", allow: 56,
     airlines: ["corvane", "fenwick"],
     waves: [{ start: 3, n: 6, gap: 13, cargo: 1, trouble: 0.3 }, { start: 95, n: 6, gap: 13, cargo: 1, fault: 0.2, quick: 0.2 }, { start: 190, n: 6, gap: 12, cargo: 1, fault: 0.2, trouble: 0.3 }],
     bonus: { k: "nolate" },
@@ -382,7 +382,7 @@ const COAST_SHIFTS = build("coast", 6100, [
     bonus: { k: "early", n: 10, sec: 10 },
   },
   {
-    name: "The big push", gates: 7, fleet: { bags: 3, loader: 2, fuel: 4, catering: 3, clean: 4, mech: 2, tug: 3 }, jobs: "bpl", some: { f: 0.8, c: 0.7 }, sizes: "MMMLL", allow: 76,
+    name: "The big push", gates: 7, fleet: { bags: 3, loader: 2, fuel: 3, catering: 3, clean: 3, mech: 2, tug: 3 }, jobs: "bpl", some: { f: 0.8, c: 0.7 }, sizes: "MMMLL", allow: 76,
     airlines: ["aldera", "kiteline", "fenwick", "brightwater", "norrvik", "solmar"],
     waves: [{ start: 3, n: 7, gap: 13, trouble: 0.25, cargo: 0.15, specials: { 5: "vip" } }, { start: 110, n: 7, gap: 13, fault: 0.2, quick: 0.15, specials: { 2: "med" } }, { start: 215, n: 7, gap: 13, trouble: 0.3, cargo: 0.15, fault: 0.15, specials: { 4: "vip" } }],
     bonus: { k: "nolate" },

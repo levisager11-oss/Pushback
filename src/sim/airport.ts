@@ -112,6 +112,9 @@ export interface TaxiOutPath extends Path {
 }
 
 const PUSH_R = 60;
+/** Parking bays per kind of vehicle (a shift brings at most 3, upgrades add up to 2), and their width. */
+export const SLOTS = 5;
+const BAY = 32;
 const NOSE_Y = 330;
 const ROAD_Y = 268;
 
@@ -200,7 +203,7 @@ function linearApron(spec: ApronSpec): AirportDef {
   const depot2: Partial<Record<VehicleType, number[]>> = {};
   const park = (type: VehicleType, firstX: number, count: number, into = depot) => {
     into[type] = Array.from({ length: count }, (_, i) => {
-      const px = firstX + i * 36;
+      const px = firstX + i * BAY;
       const slot = addNode(px, ROAD_Y - 36);
       link(slot, road(px));
       return slot;
@@ -211,30 +214,29 @@ function linearApron(spec: ApronSpec): AirportDef {
   let right = roadX2 - 12;
   for (const t of ["fuel", "deice"] as VehicleType[]) {
     if (!has(t)) continue;
-    park(t, left, 4);
-    left += 4 * 36 + 26;
+    park(t, left, SLOTS);
+    left += SLOTS * BAY + 22;
   }
   for (const t of ["catering", "loader"] as VehicleType[]) {
     if (!has(t)) continue;
-    park(t, right - 3 * 36, 4);
-    right -= 4 * 36 + 26;
+    park(t, right - (SLOTS - 1) * BAY, SLOTS);
+    right -= SLOTS * BAY + 22;
   }
   const middle = (["bags", "clean", "tug", "mech"] as VehicleType[]).filter(has);
   middle.forEach((t, i) => {
-    const count = t === "bags" ? 5 : 4;
     const centre = left + ((right - left) * (i + 1)) / (middle.length + 1);
-    park(t, centre - ((count - 1) * 36) / 2, count);
+    park(t, centre - ((SLOTS - 1) * BAY) / 2, SLOTS);
   });
   // Second depot: two more bays of each end-of-terminal kind on the opposite side.
   for (const t of ["catering", "loader"] as VehicleType[]) {
     if (!has(t)) continue;
     park(t, left, 2, depot2);
-    left += 2 * 36 + 26;
+    left += 2 * BAY + 22;
   }
   for (const t of ["fuel", "deice"] as VehicleType[]) {
     if (!has(t)) continue;
-    park(t, right - 36, 2, depot2);
-    right -= 2 * 36 + 26;
+    park(t, right - BAY, 2, depot2);
+    right -= 2 * BAY + 22;
   }
 
   const spots = new Map<string, number>();

@@ -111,6 +111,7 @@ export function createSim(shift: ShiftDef, opts: SimOpts = {}): State {
     airlines: shift.airlines,
     endless: !!opts.endless,
     wave: 0,
+    offer: [],
     score: 0,
     money: 0,
     streak: 0,
@@ -227,7 +228,8 @@ export function addFlights(state: State, specs: FlightSpec[]): void {
       special,
       cargo: !!spec.cargo,
       mult: line.mult ?? 1,
-      patience: special === "med" ? Math.min(20, state.patience) : state.patience,
+      // Rescue flights can't circle for long (unless the shift can't be lost at all).
+      patience: special === "med" && state.patience < 1000 ? Math.min(20, state.patience) : state.patience,
       retimed: "",
       result: "",
       pts: 0,

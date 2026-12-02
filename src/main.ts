@@ -40,7 +40,7 @@ setSound(save.sound);
 setVolumes(save.set);
 let game: Game | null = null;
 /** What is being played, so "try again" and saving know. */
-let current: { mode: Mode; shift: ShiftDef; free?: FreeSetup } | null = null;
+let current: { mode: Mode; shift: ShiftDef; free?: FreeSetup; relaxed: boolean } | null = null;
 
 window.addEventListener("pointerdown", unlockAudio, { capture: true });
 window.addEventListener("keydown", unlockAudio, { capture: true });
@@ -71,7 +71,7 @@ function award(state: State | null): void {
   storeSave(save);
 }
 
-function startGame(shift: ShiftDef, mode: Mode | "demo", resume?: State): void {
+function startGame(shift: ShiftDef, mode: Mode | "demo", resume?: State, relaxed = false): void {
   game?.destroy();
   const upgrades = mode === "campaign" || mode === "endlessOwn" || mode === "free";
   game = new Game(stage, {
@@ -79,14 +79,14 @@ function startGame(shift: ShiftDef, mode: Mode | "demo", resume?: State): void {
     mode,
     sim: upgrades ? simOptsFor(save, shift.airport) : undefined,
     resume,
-    speed: mode === "demo" ? 1 : save.set.speed,
+    speed: relaxed ? 0.75 : 1,
     lefty: save.set.lefty,
     subs: save.set.subs,
     seen: save.seen,
     onSeen: () => storeSave(save),
     onMenu: openMenu,
     onOver: (state) => finish(state),
-    onSave: (state) => current && storeShift({ state, mode: current.mode, free: current.free }),
+    onSave: (state) => current && storeShift({ state, mode: current.mode, free: current.free, relaxed: current.relaxed }),
     onWave: (wave) => {
       save.stats.bestWave = Math.max(save.stats.bestWave, wave);
       if (wave === 5) tokiEvent("endless-wave-5");
@@ -126,7 +126,7 @@ function title(): void {
       resume: () => {
         const s = loadShift();
         const shift = s && shiftFromSave(s);
-        if (s && shift) play(shift, s.mode, s.state, s.free as FreeSetup | undefined);
+        if (s && shift) play(shift, s.mode, s.state, s.free as FreeSetup | undefined, !!s.relaxed);
         else hub();
       },
       sound: () => toggleSound(title),
@@ -206,6 +206,7 @@ function settings(back: () => void): void {
       changed: () => {
         setVolumes(save.set);
         storeSave(save);
+        if (game && !game.demo) game.applySettings(save.set.lefty, save.set.subs);
       },
       redraw: () => settings(back),
     }),
@@ -216,13 +217,28 @@ function logbook(): void {
   show(logbookScreen(save, { back: hub }));
 }
 
-function play(shift: ShiftDef, mode: Mode, resume?: State, freeSetup?: FreeSetup): void {
+function play(shift: ShiftDef, mode: Mode, resume?: State, freeSetup?: FreeSetup, wasRelaxed?: boolean): void {
   if (!resume) storeShift(null);
-  current = { mode, shift, free: freeSetup };
-  startGame(shift, mode, resume);
+  // The speed is fixed when a shift starts: changing the setting later applies to the next one.
+  const relaxed = wasRelaxed ?? save.set.speed < 1;
+  current = { mode, shift, free: freeSetup, relaxed };
+  startGame(shift, mode, resume, relaxed);
   show(null);
   music("calm");
   if (resume && game) game.paused = true;
+}
+
+/** Show a result once the last moment of the shift has sunk in. */
+function showLater(state: State, screen: HTMLElement, then?: () => void): void {
+  const g = game;
+  setTimeout(
+    () => {
+      if (game !== g) return;
+      show(screen);
+      then?.();
+    },
+    state.over === "lost" ? 1400 : 700,
+  );
 }
 
 function openMenu(): void {
@@ -271,7 +287,7 @@ function finish(state: State): void {
   storeShift(null);
   music("menu");
   const { mode, shift } = current;
-  const relaxed = save.set.speed < 1;
+  const { relaxed } = current;
   record(state);
 
   if (mode === "endless" || mode === "endlessOwn") {
@@ -288,7 +304,7 @@ function finish(state: State): void {
     }
     tokiEvent("holding-full");
     award(state);
-    show(endlessResultScreen({ state, score, live, newBest, best: save.endless[key], relaxed }, { retry: replay, map: hub }));
+    showLater(state, endlessResultScreen({ state, score, live, newBest, best: save.endless[key], relaxed }, { retry: replay, map: hub }));
     return;
   }
 
@@ -296,8 +312,10 @@ function finish(state: State): void {
   const passed = out.stars > 0;
   if (mode === "free") {
     award(state);
-    show(resultScreen({ shift, state, out, earned: 0, newBest: false, bonusFirst: false, next: "", relaxed: false, free: true }, { next: hub, retry: replay, map: hub, shop: hub }));
-    if (passed) for (let i = 0; i < out.stars; i++) setTimeout(() => sfx.star(i), 350 + i * 320);
+    const starSounds = () => {
+      if (passed) for (let i = 0; i < out.stars; i++) setTimeout(() => sfx.star(i), 350 + i * 320);
+    };
+    showLater(state, resultScreen({ shift, state, out, earned: 0, newBest: false, bonusFirst: false, next: "", relaxed: false, free: true }, { next: hub, retry: replay, map: hub, shop: hub }), starSounds);
     return;
   }
 
@@ -326,7 +344,8 @@ function finish(state: State): void {
   const nextShift = list[shift.index + 1];
   const nextAp = nextAirport(shift.airport);
   const next: "shift" | "airport" | "" = nextShift ? "shift" : nextAp && nextAirportOpen(shift.airport) ? "airport" : "";
-  show(
+  showLater(
+    state,
     resultScreen(
       { shift, state, out, earned, newBest, bonusFirst, next, relaxed, free: false },
       {
@@ -336,8 +355,10 @@ function finish(state: State): void {
         shop: () => shop(shift.airport, () => shifts(shift.airport)),
       },
     ),
+    () => {
+      if (passed) for (let i = 0; i < out.stars; i++) setTimeout(() => sfx.star(i), 350 + i * 320);
+    },
   );
-  if (passed) for (let i = 0; i < out.stars; i++) setTimeout(() => sfx.star(i), 350 + i * 320);
 }
 
 const nextAirport = (airport: string): string => AIRPORT_LIST[AIRPORT_LIST.findIndex((a) => a.id === airport) + 1]?.id ?? "";
@@ -346,11 +367,17 @@ const nextAirportOpen = (airport: string): boolean => {
   return !!n && airportOpen(save, n);
 };
 
-// Leaving the page or switching apps: pause and keep the shift.
+// Leaving the page or switching apps: pause and keep the shift. The time away counts as a pause.
+let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden && game && !game.demo && !game.state.over) {
+  if (!game || game.demo || game.state.over) return;
+  if (document.hidden) {
+    hiddenAt = performance.now();
     game.paused = true;
     game.saveNow();
+  } else if (hiddenAt) {
+    game.addPause((performance.now() - hiddenAt) / 1000);
+    hiddenAt = 0;
   }
 });
 window.addEventListener("pagehide", () => game?.saveNow());

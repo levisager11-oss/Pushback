@@ -46,6 +46,9 @@ interface Look {
 /** How wide a stand of each size is. */
 const PITCH = { S: 200, M: 250, L: 320 };
 
+/** Below this many pixels per world unit, planes get too small to read on a phone. */
+const COMFORT = 0.36;
+
 const LOOK: Record<Theme, Look> = {
   island: { bgTop: "#7fd0dc", bgBot: "#58b9cf", ground: "#b9dc9f", apron: "#e3e7ea", apronEdge: "#cdd3d8", taxi: "#9aa6b1", runway: "#4b5763", shoulder: "#d9cfae", road: "#c9d0d6", roof: "#ff7a59", tree: "#4fae6b", treeDark: "#3c8f55", night: false },
   country: { bgTop: "#b3d98f", bgBot: "#a3cf83", ground: "#aed58b", apron: "#e6e9e4", apronEdge: "#cfd5c8", taxi: "#9ea8a4", runway: "#4d5860", shoulder: "#c4d3a0", road: "#ccd2cc", roof: "#3b6fe0", tree: "#4a9a52", treeDark: "#357a3e", night: false },
@@ -67,6 +70,10 @@ export class Scene {
   fitZ = 1;
   /** On upright screens the airport is shown turned a quarter, so it fills the height. */
   turned = false;
+  /** "home" and "fit" follow the screen size; "free" is where the player put the view. */
+  private view: "home" | "fit" | "free" = "home";
+  private target: Pt | null = null;
+  private openGates: number[] = [];
   floaters: Floater[] = [];
   /** Smoothed headings of vehicles, so they turn instead of snapping. */
   private vAng = new Map<number, number>();
@@ -83,7 +90,7 @@ export class Scene {
     this.def = def;
     this.landPath = this.grassPath = null;
     this.vAng.clear();
-    this.fit();
+    this.home();
   }
 
   /** Match the canvas to its box on the page. Returns true if the size changed. */
@@ -93,7 +100,6 @@ export class Scene {
     const w = Math.max(1, Math.round(r.width));
     const h = Math.max(1, Math.round(r.height));
     if (w === this.w && h === this.h && dpr === this.dpr) return false;
-    const wasFit = Math.abs(this.cam.z - this.fitZ) < 0.001;
     this.w = w;
     this.h = h;
     this.dpr = dpr;
@@ -101,8 +107,10 @@ export class Scene {
     this.canvas.height = Math.round(h * dpr);
     const turnedBefore = this.turned;
     this.measure();
-    if (wasFit || this.cam.z < this.fitZ || turnedBefore !== this.turned) this.fit();
-    else this.clampCam();
+    // Keep the player's own view if they moved it; otherwise frame the airport again for the new size.
+    if (this.view === "free" && turnedBefore === this.turned) this.clampCam();
+    else if (this.view === "fit") this.fit();
+    else this.home();
     return true;
   }
 
@@ -114,10 +122,44 @@ export class Scene {
     this.fitZ = this.turned ? quarter : straight;
   }
 
+  /** The whole airport. */
   fit(): void {
     const { w: W, h: H } = this.def.world;
     this.measure();
     this.cam = { x: W / 2, y: H / 2, z: this.fitZ };
+    this.view = "fit";
+    this.target = null;
+  }
+
+  /**
+   * The view a shift starts with: the whole airport where that is big enough to read, otherwise
+   * closer in on the gates (the rest is a drag away, and markers at the edge point to it).
+   */
+  home(): void {
+    const def = this.def;
+    const { w: W, h: H } = def.world;
+    this.measure();
+    const cover = this.turned ? Math.max(this.w / H, this.h / W) : Math.max(this.w / W, this.h / H);
+    const z = clamp(COMFORT, this.fitZ, Math.max(this.fitZ, cover));
+    const open = this.openGates.length ? this.openGates : def.gates.map((g) => g.id);
+    const gx = open.reduce((a, id) => a + def.gates[id].x, 0) / open.length;
+    this.cam = { x: z > this.fitZ * 1.020 ? gx : W / 2, y: z > this.fitZ * 1.020 ? (def.roadY + def.laneY) / 2 + 30 : H / 2, z };
+    this.clampCam();
+    this.view = "home";
+    this.target = null;
+  }
+
+  /** Which gates are in use, so the starting view can centre on them. */
+  setOpenGates(ids: number[]): void {
+    this.openGates = ids;
+  }
+
+  /** Glide the view so this spot is on screen (used when a plane out of view is picked). */
+  reveal(p: Pt): void {
+    const s = this.toScreen(p);
+    const pad = 70;
+    if (s.x > pad && s.x < this.w - pad && s.y > pad && s.y < this.h - pad) return;
+    this.target = { x: p.x, y: p.y };
   }
 
   private clampCam(): void {
@@ -129,11 +171,20 @@ export class Scene {
     this.cam.y = hh >= H / 2 ? H / 2 : clamp(this.cam.y, hh, H - hh);
   }
 
+  /** Is the starting view closer in than the whole airport (so there is something to switch between)? */
+  get homeIsCloser(): boolean {
+    const { w: W, h: H } = this.def.world;
+    const cover = this.turned ? Math.max(this.w / H, this.h / W) : Math.max(this.w / W, this.h / H);
+    return clamp(COMFORT, this.fitZ, Math.max(this.fitZ, cover)) > this.fitZ * 1.020;
+  }
+
   get zoomed(): boolean {
     return this.cam.z > this.fitZ * 1.020;
   }
 
   panBy(dx: number, dy: number): void {
+    this.view = "free";
+    this.target = null;
     if (this.turned) {
       this.cam.x += dy / this.cam.z;
       this.cam.y -= dx / this.cam.z;
@@ -146,6 +197,8 @@ export class Scene {
 
   /** Zoom by a factor, keeping the world point under screen point (sx, sy) in place. */
   zoomAt(sx: number, sy: number, factor: number): void {
+    this.view = "free";
+    this.target = null;
     const before = this.toWorld(sx, sy);
     this.cam.z *= factor;
     this.clampCam();
@@ -189,7 +242,52 @@ export class Scene {
     return flightPose(this.def, f);
   }
 
+  /** Markers at the edge of the screen for planes that are out of view. */
+  private edgeMarks(state: State): { id: number; x: number; y: number; a: number; left: number; ready: boolean }[] {
+    const out: { id: number; x: number; y: number; a: number; left: number; ready: boolean }[] = [];
+    if (!this.zoomed) return out;
+    const m = 24;
+    for (const f of state.flights) {
+      if (f.st !== "atGate" && f.st !== "taxiIn" && f.st !== "landing" && f.st !== "cleared") continue;
+      const s = this.toScreen(this.def.stand(f.gate, f.size));
+      if (s.x > -10 && s.x < this.w + 10 && s.y > -10 && s.y < this.h + 10) continue;
+      const x = clamp(s.x, m, this.w - m);
+      const y = clamp(s.y, m + 34, this.h - m);
+      out.push({ id: f.id, x, y, a: Math.atan2(s.y - y, s.x - x), left: f.std - state.t, ready: f.st === "atGate" && serviceDone(f) });
+    }
+    return out;
+  }
+
+  private drawEdge(ctx: CanvasRenderingContext2D, state: State, time: number): void {
+    for (const e of this.edgeMarks(state)) {
+      const col = e.left < 0 ? C.bad : e.left < 12 ? C.warn : e.ready ? C.good : C.ink;
+      const pulse = e.ready || e.left < 12 ? 1 + 0.08 * Math.sin(time * 7) : 1;
+      ctx.save();
+      ctx.translate(e.x, e.y);
+      ctx.scale(pulse, pulse);
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(e.a) * 24, Math.sin(e.a) * 24);
+      ctx.lineTo(Math.cos(e.a + 0.75) * 14, Math.sin(e.a + 0.75) * 14);
+      ctx.lineTo(Math.cos(e.a - 0.75) * 14, Math.sin(e.a - 0.75) * 14);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = "#fff";
+      ctx.font = "800 12px ui-rounded, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(e.left >= 0 ? `${Math.ceil(e.left)}` : `+${Math.ceil(-e.left)}`, 0, 0.5);
+      ctx.restore();
+    }
+  }
+
   hit(state: State, sx: number, sy: number, time: number): Hit {
+    for (const e of this.edgeMarks(state)) if (Math.hypot(e.x - sx, e.y - sy) < 24) return { k: "flight", id: e.id };
     const pad = 26; // a finger is not a mouse pointer
     let best: Hit = null;
     let bestD = Infinity;
@@ -217,9 +315,20 @@ export class Scene {
 
   // -------------------------------------------------------------------------------------------
 
-  draw(state: State, sel: number, time: number, dt: number, paused: boolean): void {
+  draw(state: State, sel: number, time: number, dt: number, paused: boolean, frameDt = dt): void {
     const ctx = this.ctx;
     const def = this.def;
+    if (this.target) {
+      const k = Math.min(1, frameDt * 7);
+      const px = this.cam.x;
+      const py = this.cam.y;
+      this.cam.x += (this.target.x - px) * k;
+      this.cam.y += (this.target.y - py) * k;
+      this.clampCam();
+      // Arrived, or as close as the edge of the airport allows.
+      if (Math.hypot(this.cam.x - px, this.cam.y - py) < 0.4) this.target = null;
+      this.view = "free";
+    }
     const z = this.cam.z;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const look = LOOK[def.theme];
@@ -337,6 +446,7 @@ export class Scene {
 
     this.drawHold(ctx, state, sel, time);
     this.drawBadges(ctx, state, time);
+    this.drawEdge(ctx, state, time);
     this.drawFloaters(ctx, dt);
 
     if (paused) {
@@ -566,7 +676,7 @@ export class Scene {
       ctx.strokeStyle = JOB_COLOR[v.type];
       ctx.lineWidth = 2.500;
       ctx.beginPath();
-      ctx.roundRect(p.x - 15, p.y - 27, 30, 54, 6);
+      ctx.roundRect(p.x - 13.500, p.y - 27, 27, 54, 6);
       ctx.fill();
       ctx.stroke();
     }

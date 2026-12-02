@@ -4,14 +4,19 @@ import { AIRPORTS } from "./sim/airport";
 import { profileWave, seeded, type Traffic } from "./sim/gen";
 import { shiftsOf } from "./sim/shifts";
 import { addFlights, addVehicle, openGate, vehicleRoom } from "./sim/sim";
-import type { FlightSpec, JobType, Kit, ShiftDef, State, VehicleType } from "./sim/types";
+import type { Card, FlightSpec, JobType, Kit, ShiftDef, State, VehicleType } from "./sim/types";
 import { JOB_LETTER } from "./sim/types";
 import { rngNext } from "./sim/geom";
 
-/** What an airport starts with outside the campaign: the kit of its third shift. */
+/**
+ * What an airport starts with outside the campaign: the kit of its third shift, plus one of every
+ * kind of vehicle the airport has. Without that, a flight could ask for a job nobody can do.
+ */
 export const baseKit = (airport: string): Kit => {
   const s = shiftsOf(airport)[2];
-  return { gates: s.kit.gates, holdSlots: s.kit.holdSlots, fleet: { ...s.kit.fleet } };
+  const fleet = { ...s.kit.fleet };
+  for (const type of Object.keys(AIRPORTS[airport].depot) as VehicleType[]) fleet[type] = Math.max(fleet[type] ?? 0, 1);
+  return { gates: s.kit.gates, holdSlots: s.kit.holdSlots, fleet };
 };
 
 /** The kit everyone gets in the endless shift on the main high-score list. */
@@ -30,7 +35,7 @@ export function endlessShift(own: boolean, airport: string, seed: number): Shift
 const openGates = (state: State) => state.gates.filter((g) => g.open).length;
 
 /** Put the next wave on the board. */
-export function nextWave(state: State, startIn = 5): void {
+export function nextWave(state: State, startIn = 14): void {
   const def = AIRPORTS[state.airport];
   const rnd = () => rngNext(state);
   addFlights(state, profileWave(rnd, def, state.wave, state.t + startIn, openGates(state), null));
@@ -41,14 +46,7 @@ export const waveDone = (state: State) => state.flights.length > 0 && state.flig
 
 // ----- The cards offered between waves --------------------------------------------------------
 
-export type Card =
-  | { k: "veh"; type: VehicleType }
-  | { k: "gate" }
-  | { k: "hold" }
-  | { k: "crews" }
-  | { k: "drive" }
-  | { k: "tanks" }
-  | { k: "time" };
+export type { Card } from "./sim/types";
 
 export function drawCards(state: State): Card[] {
   const def = AIRPORTS[state.airport];

@@ -1461,6 +1461,16 @@ svg.ico {
 
 .pip {
   --c: #14213d;
+  flex: none;
+}
+
+.card .pips .pip {
+  width: 10px;
+  height: 10px;
+}
+
+.card .pips {
+  gap: 2px;
 }
 
 .card .sz {

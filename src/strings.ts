@@ -314,7 +314,7 @@ export const T = {
     subs: "Radio subtitles",
     speed: "Game speed",
     speedOpt: { 1: "Normal", 0.75: "Relaxed" } as Record<number, string>,
-    speedNote: "Relaxed runs the clock at three quarters. Scores then stay off the high-score lists.",
+    speedNote: "Relaxed runs the clock at three quarters, and scores then stay off the high-score lists. A change applies from the next shift.",
     lefty: "Left-hand mode",
     leftyNote: "Mirrors the buttons.",
   },

@@ -191,6 +191,9 @@ export interface ShiftDef {
   seed: number;
 }
 
+/** A bonus offered between the waves of an endless shift. */
+export type Card = { k: "veh"; type: VehicleType } | { k: "gate" } | { k: "hold" } | { k: "crews" } | { k: "drive" } | { k: "tanks" } | { k: "time" };
+
 export interface State {
   v: 2;
   airport: string;
@@ -214,6 +217,8 @@ export interface State {
   /** An endless shift never ends by itself. */
   endless: boolean;
   wave: number;
+  /** The bonus cards on offer right now (kept here so reloading the page can't reroll them). */
+  offer: Card[];
   score: number;
   money: number;
   streak: number;
