@@ -1,12 +1,253 @@
 {
   "title": "Pushback",
   "slug": "pushback",
-  "description": "Run the ground crew of a busy airport. Assign gates, send fuel, baggage and catering trucks, and push every plane back on time.",
-  "description_de": "Leite die Bodencrew eines Flughafens. Vergib Gates, schick Tankwagen, Gepäck und Catering los und bring jedes Flugzeug pünktlich raus.",
-  "controls": "Tap or click a plane or flight card, then a gate or a job. Space pauses, Tab picks the next plane, 1 to 4 press the buttons.",
+  "description": "Run the ground crew of a busy airport. Give every arriving plane a gate, send out fuel, baggage, catering and cleaning crews, and call the tug before the clock runs out. Six airports, 40 shifts, an endless shift and free play.",
+  "description_de": "Leite die Bodencrew eines Flughafens. Gib jedem Flugzeug ein Gate, schick Tankwagen, Gepäck, Catering und Reinigung los und ruf den Schlepper, bevor die Zeit abläuft. Sechs Flughäfen, 40 Schichten, eine Endlos-Schicht und freies Spiel.",
+  "controls": "Tap or click a plane or a flight card, then a gate or a job. Pinch or scroll to zoom. Space pauses, Tab picks the next plane, the number keys press the buttons.",
   "category": "strategy",
   "engine": "TypeScript",
   "folder": "dist",
+  "version": "1.0",
+  "update_title": "Pushback opens",
+  "notes": [
+    "Six airports with 40 shifts, from a small island strip to a big international hub",
+    "Endless shift with its own high-score list, and free play",
+    "Upgrades for your airports, 28 badges to earn",
+    "Music, sound and radio voices"
+  ],
+  "cover_image": "toki/cover.jpg",
+  "screenshots": [
+    "toki/shot-1.jpg",
+    "toki/shot-2.jpg",
+    "toki/shot-3.jpg",
+    "toki/shot-4.jpg"
+  ],
   "score_order": "high",
-  "score_format": "points"
+  "score_format": "points",
+  "boards": [
+    {
+      "id": "",
+      "name": "Endless shift",
+      "name_de": "Endlos-Schicht"
+    },
+    {
+      "id": "own",
+      "name": "Endless, your airport",
+      "name_de": "Endlos, dein Flughafen",
+      "score_order": "high",
+      "score_format": "points"
+    },
+    {
+      "id": "island",
+      "name": "Sola Cay shifts",
+      "name_de": "Sola Cay: Schichten",
+      "score_order": "high",
+      "score_format": "points"
+    },
+    {
+      "id": "country",
+      "name": "Elm Valley shifts",
+      "name_de": "Elm Valley: Schichten",
+      "score_order": "high",
+      "score_format": "points"
+    },
+    {
+      "id": "winter",
+      "name": "Norrvik shifts",
+      "name_de": "Norrvik: Schichten",
+      "score_order": "high",
+      "score_format": "points"
+    },
+    {
+      "id": "city",
+      "name": "Aldera City shifts",
+      "name_de": "Aldera City: Schichten",
+      "score_order": "high",
+      "score_format": "points"
+    },
+    {
+      "id": "night",
+      "name": "Port Corvane shifts",
+      "name_de": "Port Corvane: Schichten",
+      "score_order": "high",
+      "score_format": "points"
+    },
+    {
+      "id": "coast",
+      "name": "Halden International shifts",
+      "name_de": "Halden International: Schichten",
+      "score_order": "high",
+      "score_format": "points"
+    }
+  ],
+  "achievements": [
+    {
+      "id": "first-pushback",
+      "name": "First pushback",
+      "description": "Send your first plane off on time.",
+      "icon": "🛫"
+    },
+    {
+      "id": "three-stars",
+      "name": "Spotless shift",
+      "description": "Earn three stars in a shift.",
+      "icon": "⭐"
+    },
+    {
+      "id": "ten-perfect",
+      "name": "Perfectionist",
+      "description": "Earn three stars in ten shifts.",
+      "icon": "🌟"
+    },
+    {
+      "id": "all-stars",
+      "name": "Every star",
+      "description": "Earn all 120 stars.",
+      "icon": "💫"
+    },
+    {
+      "id": "streak-10",
+      "name": "On a roll",
+      "description": "10 on-time departures in a row.",
+      "icon": "🔥"
+    },
+    {
+      "id": "streak-20",
+      "name": "Clockwork",
+      "description": "20 on-time departures in a row.",
+      "icon": "⏱️"
+    },
+    {
+      "id": "early-bird",
+      "name": "Early bird",
+      "description": "Send a plane off 25 seconds early.",
+      "icon": "🐦"
+    },
+    {
+      "id": "no-pause",
+      "name": "Live ops",
+      "description": "Pass a shift of 12 or more flights without pausing.",
+      "icon": "🎧"
+    },
+    {
+      "id": "bonus-5",
+      "name": "Extra mile",
+      "description": "Reach 5 bonus goals.",
+      "icon": "⚡"
+    },
+    {
+      "id": "bonus-20",
+      "name": "Overachiever",
+      "description": "Reach 20 bonus goals.",
+      "icon": "🎯"
+    },
+    {
+      "id": "island-done",
+      "name": "Island hopper",
+      "description": "Pass every shift at Sola Cay.",
+      "icon": "🏝️"
+    },
+    {
+      "id": "country-done",
+      "name": "Country roads",
+      "description": "Pass every shift at Elm Valley.",
+      "icon": "🌳"
+    },
+    {
+      "id": "winter-done",
+      "name": "Snow patrol",
+      "description": "Pass every shift at Norrvik.",
+      "icon": "❄️"
+    },
+    {
+      "id": "city-done",
+      "name": "Big city nights",
+      "description": "Pass every shift at Aldera City.",
+      "icon": "🏙️"
+    },
+    {
+      "id": "night-done",
+      "name": "Night owl",
+      "description": "Pass every shift at Port Corvane.",
+      "icon": "🌙"
+    },
+    {
+      "id": "coast-done",
+      "name": "Chief of the ramp",
+      "description": "Pass every shift at Halden International.",
+      "icon": "🏆"
+    },
+    {
+      "id": "vip-5",
+      "name": "Red carpet",
+      "description": "Send 5 private jets off on time.",
+      "icon": "🎩"
+    },
+    {
+      "id": "rescue-5",
+      "name": "Every second counts",
+      "description": "Send 5 rescue flights off on time.",
+      "icon": "🚑"
+    },
+    {
+      "id": "wide-10",
+      "name": "Heavy metal",
+      "description": "Send 10 wide-body planes off on time.",
+      "icon": "🛬"
+    },
+    {
+      "id": "cargo-25",
+      "name": "Special delivery",
+      "description": "Send 25 cargo flights off on time.",
+      "icon": "📦"
+    },
+    {
+      "id": "deice-10",
+      "name": "Ice breaker",
+      "description": "Send 10 de-iced planes off on time.",
+      "icon": "🧊"
+    },
+    {
+      "id": "repair-10",
+      "name": "Good as new",
+      "description": "Have 10 faults repaired.",
+      "icon": "🔧"
+    },
+    {
+      "id": "home-10",
+      "name": "Home advantage",
+      "description": "Park 10 planes at their airline's own gate and send them off on time.",
+      "icon": "🏠"
+    },
+    {
+      "id": "endless-5",
+      "name": "Still standing",
+      "description": "Reach wave 5 of an endless shift.",
+      "icon": "🌊"
+    },
+    {
+      "id": "endless-10",
+      "name": "Unbreakable",
+      "description": "Reach wave 10 of an endless shift.",
+      "icon": "🗿"
+    },
+    {
+      "id": "endless-10k",
+      "name": "High flyer",
+      "description": "Score 10,000 points in an endless shift.",
+      "icon": "🚀"
+    },
+    {
+      "id": "upgrades-10",
+      "name": "Investor",
+      "description": "Buy 10 upgrades.",
+      "icon": "💰"
+    },
+    {
+      "id": "flights-500",
+      "name": "Frequent handler",
+      "description": "Handle 500 flights.",
+      "icon": "✈️"
+    }
+  ]
 }

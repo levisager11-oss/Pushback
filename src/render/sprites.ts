@@ -149,8 +149,8 @@ const VCOL: Record<VehicleType, { main: string; dark: string; light: string }> =
   tug: { main: "#ef5b45", dark: "#b53a28", light: "#ffc2b8" },
   clean: { main: "#17b6c9", dark: "#0d7f8d", light: "#d5f6fa" },
   mech: { main: "#7c8794", dark: "#4f5964", light: "#ffd34d" },
-  deice: { main: "#6aa9ff", dark: "#3d76c4", light: "#e3f0ff" },
-  loader: { main: "#9a6be0", dark: "#6b43ad", light: "#ecdfff" },
+  deice: { main: "#4f93f0", dark: "#2f66b8", light: "#e3f0ff" },
+  loader: { main: "#d6409f", dark: "#9c2470", light: "#ffd9ef" },
 };
 
 export function drawVehicle(ctx: CanvasRenderingContext2D, type: VehicleType, x: number, y: number, a: number, scale: number, busy: boolean, time: number): void {
@@ -210,6 +210,31 @@ export function drawVehicle(ctx: CanvasRenderingContext2D, type: VehicleType, x:
       box(bx + 2, 0.5, 4, 4, 1, "#ffb4a3");
       box(bx + 7, 0.5, 4, 4, 1, "#b8f0c8");
     }
+  } else if (type === "clean" || type === "mech") {
+    // A crew van.
+    box(-15, -8, 30, 16, 4, c.main);
+    box(-11, -5.500, 15, 11, 2, type === "mech" ? c.dark : c.light);
+    box(8, -6, 4, 12, 1.500, "#cfe6ff");
+    if (type === "mech") box(-4, -8, 3, 16, 1, c.light);
+  } else if (type === "deice") {
+    // A de-icer with its spray boom.
+    box(-20, -9, 28, 18, 4, c.light);
+    box(-16, -5.500, 12, 11, 3, c.main);
+    box(9, -9, 11, 18, 3, c.main);
+    box(14, -6.500, 4, 13, 1.500, "#cfe6ff");
+    ctx.strokeStyle = c.dark;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-10, 0);
+    ctx.lineTo(6, busy ? Math.sin(time * 3) * 16 : -14);
+    ctx.stroke();
+  } else if (type === "loader") {
+    // A high loader carrying a container.
+    box(-22, -10, 44, 20, 3, c.dark);
+    box(-18, -8, 24, 16, 2, c.light);
+    box(-14, -5, 16, 10, 1.500, c.main);
+    box(11, -8, 9, 16, 2.500, c.main);
+    box(15, -5.500, 3.500, 11, 1.500, "#cfe6ff");
   } else {
     box(-13, -10, 26, 20, 4, c.main);
     box(-6, -6, 12, 12, 3, c.dark);

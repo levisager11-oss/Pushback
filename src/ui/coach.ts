@@ -2,7 +2,7 @@
 // steps, holds the clock until the player has done it.
 
 import type { Pt } from "../sim/geom";
-import { jobOf, serviceDone } from "../sim/sim";
+import { jobOf, prereqOk, serviceDone } from "../sim/sim";
 import type { Flight } from "../sim/types";
 import { T } from "../strings";
 import type { Game } from "../game";
@@ -35,6 +35,19 @@ const tip = (id: keyof typeof T.coach, when: (g: Game) => boolean, target: (g: G
   target,
   secs,
 });
+
+const flightWhere = (g: Game, test: (f: Flight) => boolean) => g.state.flights.find(test);
+/** Point at a button if the flight is selected, at its card otherwise. */
+const btnOrCard = (g: Game, f: Flight | undefined, button: string): Target => (f ? (selected(g) === f ? (g.hud.button(button) ?? g.hud.cardOf(f.id)) : g.hud.cardOf(f.id)) : null);
+const ON_BOARD: Flight["st"][] = ["inbound", "holding"];
+
+const paxOff = tip("paxOff", (g) => !!flightWhere(g, (f) => f.st === "atGate" && jobOf(f, "pax")?.phase === 0), (g) => btnOrCard(g, flightWhere(g, (f) => f.st === "atGate" && jobOf(f, "pax")?.phase === 0), '[data-job="pax"]'), 8);
+const boardable = (f: Flight) => f.st === "atGate" && jobOf(f, "pax")?.phase === 1 && jobOf(f, "pax")!.st === "todo" && prereqOk(f, "pax");
+const boardNow = tip("boardNow", (g) => !!flightWhere(g, boardable), (g) => btnOrCard(g, flightWhere(g, boardable), '[data-job="pax"]'), 8);
+const cleanFirst = tip("cleanFirst", (g) => !!flightWhere(g, (f) => HAS_GATE.includes(f.st) && jobOf(f, "clean")?.st === "todo"), (g) => btnOrCard(g, flightWhere(g, (f) => HAS_GATE.includes(f.st) && jobOf(f, "clean")?.st === "todo"), '[data-job="clean"]'), 9);
+const deiced = (f: Flight) => f.st === "atGate" && jobOf(f, "deice")?.st === "done" && jobOf(f, "pushback")!.st === "todo";
+const holdover = tip("holdover", (g) => !!flightWhere(g, deiced), (g) => btnOrCard(g, flightWhere(g, deiced), '[data-job="pushback"]'), 7);
+const onBoard = (id: keyof typeof T.coach, test: (f: Flight) => boolean, secs = 8) => tip(id, (g) => !!flightWhere(g, (f) => ON_BOARD.includes(f.st) && test(f)), (g) => g.hud.cardOf(flightWhere(g, (f) => ON_BOARD.includes(f.st) && test(f))?.id ?? -1), secs);
 
 const SCRIPTS: Record<string, Step[]> = {
   basics: [
@@ -83,6 +96,23 @@ const SCRIPTS: Record<string, Step[]> = {
   ],
   queue: [tip("queue", (g) => (["fuel", "catering", "bags"] as const).some((k) => g.state.queues[k].length > 1), (g) => g.hud.button(".rush"), 9)],
   schedule: [tip("retimed", (g) => g.state.flights.some((f) => f.st === "inbound" && f.retimed), (g) => g.hud.cardOf(g.state.flights.find((f) => f.st === "inbound" && f.retimed)?.id ?? -1), 8)],
+  pax: [paxOff, boardNow],
+  clean: [cleanFirst, boardNow],
+  board: [boardNow],
+  sizes: [tip("sizes", (g) => selected(g)?.st === "holding" && selected(g)!.size !== "S", (g) => g.hud.button("[data-gate]:not([disabled])"), 9)],
+  airlines: [onBoard("premium", (f) => f.airline === "aldera"), tip("homeGate", (g) => !!g.hud.button(".act.gate.home"), (g) => g.hud.button(".act.gate.home"), 9)],
+  deice: [
+    tip("deiceLast", (g) => !!flightWhere(g, (f) => f.st === "atGate" && jobOf(f, "deice")?.st === "todo"), (g) => btnOrCard(g, flightWhere(g, (f) => f.st === "atGate" && jobOf(f, "deice")?.st === "todo"), '[data-job="deice"]'), 9),
+    holdover,
+  ],
+  holdover: [holdover],
+  zoom: [tip("zoom", (g) => g.state.t > 1.500, () => null, 9)],
+  repair: [tip("fault", (g) => !!flightWhere(g, (f) => f.st === "atGate" && jobOf(f, "repair")?.hidden === false && jobOf(f, "repair")!.st === "todo"), (g) => btnOrCard(g, flightWhere(g, (f) => f.st === "atGate" && jobOf(f, "repair")?.hidden === false && jobOf(f, "repair")!.st === "todo"), '[data-job="repair"]'), 9)],
+  vip: [onBoard("vip", (f) => f.special === "vip")],
+  wide: [tip("sizes", (g) => selected(g)?.st === "holding" && selected(g)!.size === "L", (g) => g.hud.button("[data-gate]:not([disabled])"), 9)],
+  med: [onBoard("med", (f) => f.special === "med")],
+  cargo: [onBoard("cargo", (f) => f.cargo, 9)],
+  mixed: [onBoard("mixed", (f) => f.cargo, 9)],
 };
 
 export class Coach {

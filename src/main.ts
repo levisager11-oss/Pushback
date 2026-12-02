@@ -1,23 +1,46 @@
 import "./style.css";
-import { setSound, sfx, unlockAudio } from "./audio/sfx";
+import { ACHIEVEMENTS, newlyEarned } from "./achievements";
+import { music, setSound, setVolumes, sfx, unlockAudio } from "./audio/sfx";
 import { Game } from "./game";
-import { loadSave, loadShift, storeSave, storeShift } from "./save";
+import { endlessShift, freeShift, optionalJobs, type FreeSetup } from "./modes";
+import { loadSave, loadShift, storeSave, storeShift, type Mode } from "./save";
+import { AIRPORT_LIST } from "./sim/airport";
 import { BONUS_MONEY, outcome } from "./sim/sim";
 import { SHIFT_BY_ID, shiftsOf } from "./sim/shifts";
 import type { ShiftDef, State } from "./sim/types";
-import { tokiEvent, tokiScore } from "./toki";
-import { briefScreen, mapScreen, menuScreen, resultScreen, titleScreen } from "./ui/screens";
+import { tokiAchievement, tokiEvent, tokiScore } from "./toki";
+import {
+  airportOpen,
+  briefScreen,
+  endlessResultScreen,
+  endlessScreen,
+  freeScreen,
+  hubScreen,
+  logbookScreen,
+  menuScreen,
+  resultScreen,
+  settingsScreen,
+  shiftsScreen,
+  shopScreen,
+  titleScreen,
+} from "./ui/screens";
+import { buy, simOptsFor } from "./upgrades";
 
 const app = document.getElementById("app")!;
 const stage = document.createElement("div");
 stage.className = "stage";
 const overlay = document.createElement("div");
 overlay.className = "overlay";
-app.append(stage, overlay);
+const toasts = document.createElement("div");
+toasts.className = "toasts";
+app.append(stage, overlay, toasts);
 
 const save = loadSave();
 setSound(save.sound);
+setVolumes(save.set);
 let game: Game | null = null;
+/** What is being played, so "try again" and saving know. */
+let current: { mode: Mode; shift: ShiftDef; free?: FreeSetup } | null = null;
 
 window.addEventListener("pointerdown", unlockAudio, { capture: true });
 window.addEventListener("keydown", unlockAudio, { capture: true });
@@ -25,7 +48,7 @@ window.addEventListener("keydown", unlockAudio, { capture: true });
 document.addEventListener("gesturestart", (e) => e.preventDefault());
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 document.addEventListener("click", (e) => {
-  if ((e.target as HTMLElement).closest(".btn,.ibtn,.shift")) sfx.tap();
+  if ((e.target as HTMLElement).closest(".btn,.ibtn,.shift,.chip,.mode")) sfx.tap();
 });
 
 function show(screen: HTMLElement | null): void {
@@ -34,24 +57,51 @@ function show(screen: HTMLElement | null): void {
   if (game) game.covered = !!screen;
 }
 
-function startGame(shift: ShiftDef, opts: { demo?: boolean; resume?: State } = {}): void {
+/** A badge earned: tell Toki, and show it here too (Toki shows its own note when the game runs there). */
+function award(state: State | null): void {
+  for (const id of newlyEarned(save, state)) {
+    tokiAchievement(id);
+    const a = ACHIEVEMENTS.find((x) => x.id === id)!;
+    const t = document.createElement("div");
+    t.className = "toast";
+    t.innerHTML = `<i>${a.icon}</i><span><small>Badge earned</small><b>${a.name}</b></span>`;
+    toasts.append(t);
+    setTimeout(() => t.remove(), 4200);
+  }
+  storeSave(save);
+}
+
+function startGame(shift: ShiftDef, mode: Mode | "demo", resume?: State): void {
   game?.destroy();
+  const upgrades = mode === "campaign" || mode === "endlessOwn" || mode === "free";
   game = new Game(stage, {
     shift,
-    demo: opts.demo,
-    resume: opts.resume,
+    mode,
+    sim: upgrades ? simOptsFor(save, shift.airport) : undefined,
+    resume,
+    speed: mode === "demo" ? 1 : save.set.speed,
+    lefty: save.set.lefty,
+    subs: save.set.subs,
     seen: save.seen,
     onSeen: () => storeSave(save),
     onMenu: openMenu,
-    onOver: (state) => finish(shift, state),
-    onSave: (state) => storeShift({ state }),
+    onOver: (state) => finish(state),
+    onSave: (state) => current && storeShift({ state, mode: current.mode, free: current.free }),
+    onWave: (wave) => {
+      save.stats.bestWave = Math.max(save.stats.bestWave, wave);
+      if (wave === 5) tokiEvent("endless-wave-5");
+      award(null);
+    },
   });
 }
 
-/** The airport plays by itself behind the menus. */
+/** An airport plays by itself behind the menus: the furthest one the player has opened. */
 function demo(): void {
-  if (game && game.el.classList.contains("demo") && !game.state.over) return;
-  startGame(SHIFT_BY_ID["island-6"], { demo: true });
+  music("menu");
+  if (game?.demo && !game.state.over) return;
+  const open = AIRPORT_LIST.filter((a) => airportOpen(save, a.id));
+  const list = shiftsOf(open[open.length - 1].id);
+  startGame(list[list.length - 1], "demo");
 }
 
 function toggleSound(then: () => void): void {
@@ -61,88 +111,244 @@ function toggleSound(then: () => void): void {
   then();
 }
 
+function shiftFromSave(s: NonNullable<ReturnType<typeof loadShift>>): ShiftDef | null {
+  if (s.mode === "campaign") return SHIFT_BY_ID[s.state.shift] ?? null;
+  if (s.mode === "free") return s.free ? freeShift(s.free as FreeSetup) : null;
+  return endlessShift(s.mode === "endlessOwn", s.state.airport, 1);
+}
+
 function title(): void {
   demo();
   const saved = loadShift();
   show(
-    titleScreen(save, !!saved && !!SHIFT_BY_ID[saved.state.shift], {
-      play: map,
+    titleScreen(save, !!saved && !!shiftFromSave(saved), {
+      play: hub,
       resume: () => {
         const s = loadShift();
-        if (s && SHIFT_BY_ID[s.state.shift]) play(SHIFT_BY_ID[s.state.shift], s.state);
-        else map();
+        const shift = s && shiftFromSave(s);
+        if (s && shift) play(shift, s.mode, s.state, s.free as FreeSetup | undefined);
+        else hub();
       },
       sound: () => toggleSound(title),
     }),
   );
 }
 
-function map(): void {
+function hub(): void {
   demo();
-  show(mapScreen(save, { back: title, shift: brief }));
+  show(hubScreen(save, { back: title, airport: shifts, endless: () => endless("island"), free: () => free(freeDefault()), shop: () => shop(lastAirport(), hub), logbook, settings: () => settings(hub) }));
+}
+
+const lastAirport = () => current?.shift.airport ?? "island";
+
+function shifts(airport: string): void {
+  demo();
+  show(shiftsScreen(save, airport, { back: hub, shift: brief, shop: () => shop(airport, () => shifts(airport)) }));
 }
 
 function brief(shift: ShiftDef): void {
   demo();
-  show(briefScreen(shift, save, { back: map, start: () => play(shift) }));
+  show(briefScreen(shift, save, { back: () => shifts(shift.airport), start: () => play(shift, "campaign") }));
 }
 
-function play(shift: ShiftDef, resume?: State): void {
-  if (!resume) storeShift(null);
-  startGame(shift, { resume });
-  show(null);
-  if (resume && game) game.paused = true;
-  if (!resume) tokiEvent(`start-${shift.id}`);
-}
-
-function openMenu(): void {
-  if (!game || game.state.over) return;
-  const g = game;
-  g.saveNow();
+function shop(airport: string, back: () => void): void {
   show(
-    menuScreen(save, {
-      resume: () => show(null),
-      restart: () => play(g.shift),
-      quit: () => {
-        storeShift(null);
-        map();
+    shopScreen(save, airport, {
+      back,
+      airport: (id) => shop(id, back),
+      buy: (u) => {
+        if (buy(save, u)) {
+          sfx.buy();
+          tokiEvent("upgrade-bought");
+          award(null);
+          shop(airport, back);
+        } else sfx.deny();
       },
-      sound: () => toggleSound(openMenu),
     }),
   );
 }
 
-function finish(shift: ShiftDef, state: State): void {
+function endless(airport: string): void {
+  demo();
+  show(
+    endlessScreen(save, airport, {
+      back: hub,
+      airport: endless,
+      start: (own, ap) => {
+        tokiEvent("endless-start");
+        play(endlessShift(own, ap, (Math.random() * 1e9) | 0), own ? "endlessOwn" : "endless");
+      },
+    }),
+  );
+}
+
+const freeDefault = (): FreeSetup => ({ airport: lastAirport(), traffic: "normal", waves: 3, jobs: optionalJobs(lastAirport()), canLose: true, seed: 1 });
+
+function free(setup: FreeSetup): void {
+  demo();
+  show(
+    freeScreen(save, setup, {
+      back: hub,
+      change: free,
+      start: (s) => {
+        const withSeed = { ...s, seed: (Math.random() * 1e9) | 0 };
+        tokiEvent("freeplay-start");
+        play(freeShift(withSeed), "free", undefined, withSeed);
+      },
+    }),
+  );
+}
+
+function settings(back: () => void): void {
+  show(
+    settingsScreen(save, {
+      back,
+      changed: () => {
+        setVolumes(save.set);
+        storeSave(save);
+      },
+      redraw: () => settings(back),
+    }),
+  );
+}
+
+function logbook(): void {
+  show(logbookScreen(save, { back: hub }));
+}
+
+function play(shift: ShiftDef, mode: Mode, resume?: State, freeSetup?: FreeSetup): void {
+  if (!resume) storeShift(null);
+  current = { mode, shift, free: freeSetup };
+  startGame(shift, mode, resume);
+  show(null);
+  music("calm");
+  if (resume && game) game.paused = true;
+}
+
+function openMenu(): void {
+  if (!game || game.state.over || !current) return;
+  const g = game;
+  const cur = current;
+  g.saveNow();
+  show(
+    menuScreen(save, {
+      resume: () => show(null),
+      restart: () => replay(),
+      quit: () => {
+        storeShift(null);
+        if (cur.mode === "campaign") shifts(cur.shift.airport);
+        else hub();
+      },
+      sound: () => toggleSound(openMenu),
+      settings: () => settings(openMenu),
+    }),
+  );
+}
+
+function replay(): void {
+  if (!current) return;
+  const { mode, shift, free: f } = current;
+  if (mode === "campaign") play(shift, mode);
+  else if (mode === "free" && f) {
+    const again = { ...f, seed: (Math.random() * 1e9) | 0 };
+    play(freeShift(again), mode, undefined, again);
+  } else play(endlessShift(mode === "endlessOwn", shift.airport, (Math.random() * 1e9) | 0), mode);
+}
+
+/** Add what happened in a shift to the lifetime numbers. */
+function record(state: State): void {
+  const st = save.stats;
+  st.flights += state.flights.filter((f) => f.result).length;
+  st.onTime += state.onTime;
+  st.late += state.late;
+  st.diverted += state.diverted;
+  st.bestStreak = Math.max(st.bestStreak, state.bestStreak);
+  for (const [k, v] of Object.entries(state.tally)) st.tally[k] = (st.tally[k] ?? 0) + v;
+}
+
+function finish(state: State): void {
+  if (!current) return;
   storeShift(null);
+  music("menu");
+  const { mode, shift } = current;
+  const relaxed = save.set.speed < 1;
+  record(state);
+
+  if (mode === "endless" || mode === "endlessOwn") {
+    // A small reward for playing live: hardly any pausing.
+    const live = state.pausedFor < 3 * (state.wave + 1) && state.wave >= 2;
+    const score = Math.round(state.score * (live ? 1.05 : 1));
+    const key = mode === "endless" ? "std" : "own";
+    const newBest = !relaxed && score > save.endless[key];
+    if (newBest) save.endless[key] = score;
+    save.stats.bestWave = Math.max(save.stats.bestWave, state.wave + 1);
+    if (!relaxed) {
+      if (mode === "endless") tokiScore(score);
+      else tokiScore(score, "own");
+    }
+    tokiEvent("holding-full");
+    award(state);
+    show(endlessResultScreen({ state, score, live, newBest, best: save.endless[key], relaxed }, { retry: replay, map: hub }));
+    return;
+  }
+
   const out = outcome(state, shift);
   const passed = out.stars > 0;
+  if (mode === "free") {
+    award(state);
+    show(resultScreen({ shift, state, out, earned: 0, newBest: false, bonusFirst: false, next: "", relaxed: false, free: true }, { next: hub, retry: replay, map: hub, shop: hub }));
+    if (passed) for (let i = 0; i < out.stars; i++) setTimeout(() => sfx.star(i), 350 + i * 320);
+    return;
+  }
+
   const bonusFirst = passed && out.bonus && !save.bonus[shift.id];
   const earned = passed ? Math.max(0, state.money) + (bonusFirst ? BONUS_MONEY : 0) : 0;
-  const newBest = passed && state.score > (save.best[shift.id] ?? 0);
+  const newBest = passed && !relaxed && state.score > (save.best[shift.id] ?? 0);
+  const list = shiftsOf(shift.airport);
+  const wasOpenNext = nextAirportOpen(shift.airport);
   if (passed) {
+    const first = !save.stars[shift.id];
     save.stars[shift.id] = Math.max(save.stars[shift.id] ?? 0, out.stars);
     if (newBest) save.best[shift.id] = state.score;
     if (out.bonus) save.bonus[shift.id] = true;
     save.money += earned;
-    storeSave(save);
-    tokiEvent(`won-${shift.id}`);
+    save.stats.earned += earned;
+    if (first) save.stats.shifts++;
+    tokiEvent("shift-won");
+    if (shift.id === "island-1" && first) tokiEvent("tutorial-done");
+    if (first && shift.index === list.length - 1) tokiEvent(`${shift.airport}-done`);
+    if (!wasOpenNext && nextAirportOpen(shift.airport)) tokiEvent(`${nextAirport(shift.airport)}-open`);
     // One list per airport: the sum of the best scores of its shifts.
-    tokiScore(shiftsOf(shift.airport).reduce((a, s) => a + (save.best[s.id] ?? 0), 0), shift.airport);
+    if (!relaxed) tokiScore(list.reduce((a, s) => a + (save.best[s.id] ?? 0), 0), shift.airport);
   } else tokiEvent(state.over === "lost" ? "holding-full" : "shift-failed");
-  const list = shiftsOf(shift.airport);
-  const next = list[shift.index + 1];
+  award(state);
+
+  const nextShift = list[shift.index + 1];
+  const nextAp = nextAirport(shift.airport);
+  const next: "shift" | "airport" | "" = nextShift ? "shift" : nextAp && nextAirportOpen(shift.airport) ? "airport" : "";
   show(
     resultScreen(
-      { shift, state, out, earned, newBest, bonusFirst, hasNext: !!next },
-      { next: () => (next ? brief(next) : map()), retry: () => play(shift), map },
+      { shift, state, out, earned, newBest, bonusFirst, next, relaxed, free: false },
+      {
+        next: () => (nextShift ? brief(nextShift) : nextAp ? shifts(nextAp) : hub()),
+        retry: replay,
+        map: () => shifts(shift.airport),
+        shop: () => shop(shift.airport, () => shifts(shift.airport)),
+      },
     ),
   );
   if (passed) for (let i = 0; i < out.stars; i++) setTimeout(() => sfx.star(i), 350 + i * 320);
 }
 
+const nextAirport = (airport: string): string => AIRPORT_LIST[AIRPORT_LIST.findIndex((a) => a.id === airport) + 1]?.id ?? "";
+const nextAirportOpen = (airport: string): boolean => {
+  const n = nextAirport(airport);
+  return !!n && airportOpen(save, n);
+};
+
 // Leaving the page or switching apps: pause and keep the shift.
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden && game && !game.el.classList.contains("demo") && !game.state.over) {
+  if (document.hidden && game && !game.demo && !game.state.over) {
     game.paused = true;
     game.saveNow();
   }

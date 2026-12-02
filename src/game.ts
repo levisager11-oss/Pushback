@@ -1,38 +1,48 @@
 // One shift being played (or shown as a demo behind the menus).
 
-import { sfx } from "./audio/sfx";
-import { svg } from "./render/icons";
+import { music, radio, sfx } from "./audio/sfx";
+import { applyCard, drawCards, nextWave, waveDone, type Card } from "./modes";
+import { svg, type IconName } from "./render/icons";
 import { Scene } from "./render/scene";
+import type { Mode } from "./save";
 import { AIRPORTS } from "./sim/airport";
 import { botStep, newBot, type Bot } from "./sim/bot";
-import { assignGate, canAssign, createSim, jobBlock, jobOf, orderJob, queuePlace, rushJob, step } from "./sim/sim";
+import { assignGate, canAssign, createSim, jobBlock, jobOf, orderJob, queuePlace, rushJob, step, type SimOpts } from "./sim/sim";
 import type { Ev, JobType, ShiftDef, State } from "./sim/types";
-import { T } from "./strings";
+import { T, cardText } from "./strings";
 import { Coach } from "./ui/coach";
 import { Hud, type HudHost } from "./ui/hud";
 
 const STEP = 1 / 60;
 // For testing: ?speed=4 runs the clock faster.
-const SPEED = Math.min(8, Math.max(0.25, Number(new URLSearchParams(location.search).get("speed")) || 1));
+const TEST_SPEED = Math.min(8, Math.max(0.25, Number(new URLSearchParams(location.search).get("speed")) || 1));
 const HAS_GATE = ["cleared", "landing", "taxiIn", "atGate"];
 
 export interface GameOpts {
   shift: ShiftDef;
-  /** A demo plays itself and has no controls. */
-  demo?: boolean;
+  mode: Mode | "demo";
+  sim?: SimOpts;
   resume?: State;
+  /** 1 = normal, 0.75 = relaxed. */
+  speed: number;
+  lefty: boolean;
+  subs: boolean;
   seen: Record<string, boolean>;
   onSeen: () => void;
   onMenu: () => void;
   onOver: (state: State) => void;
   onSave: (state: State) => void;
+  onWave?: (wave: number) => void;
 }
+
+const CARD_ICON: Record<Card["k"], IconName> = { veh: "upgrade", gate: "plane", hold: "hold", crews: "clean", drive: "bolt", tanks: "fuel", time: "clock" };
 
 export class Game implements HudHost {
   readonly el: HTMLElement;
   readonly scene: Scene;
   readonly hud: Hud;
   readonly shift: ShiftDef;
+  readonly demo: boolean;
   state: State;
   sel = -1;
   paused = false;
@@ -45,17 +55,24 @@ export class Game implements HudHost {
   private coach: Coach | null = null;
   private banner: HTMLElement;
   private fitBtn: HTMLElement;
+  private subs: HTMLElement;
+  private cardsEl: HTMLElement;
+  private offering = false;
+  private subUntil = 0;
   private sinceSave = 0;
   private overAt = -1;
   private ended = false;
+  private busyFor = 0;
   private pointers = new Map<number, { x: number; y: number; sx: number; sy: number; moved: boolean }>();
   private pinch = 0;
   private cleanup: (() => void)[] = [];
 
   constructor(root: HTMLElement, private opts: GameOpts) {
     this.shift = opts.shift;
-    this.state = opts.resume ?? createSim(opts.shift);
-    this.bot = opts.demo ? newBot(0.9) : null;
+    this.demo = opts.mode === "demo";
+    this.state = opts.resume ?? createSim(opts.shift, { ...opts.sim, endless: opts.mode === "endless" || opts.mode === "endlessOwn" });
+    if (this.state.endless && !this.state.flights.length) nextWave(this.state, 3);
+    this.bot = this.demo ? newBot(0.9) : null;
     if (this.bot && !opts.resume) {
       // Start the demo in the middle of the action.
       const ev: Ev[] = [];
@@ -65,8 +82,9 @@ export class Game implements HudHost {
       }
     }
 
+    const def = AIRPORTS[this.shift.airport];
     this.el = document.createElement("div");
-    this.el.className = `game ${opts.demo ? "demo" : ""}`;
+    this.el.className = `game ${this.demo ? "demo" : ""} ${opts.lefty ? "lefty" : ""} ${def.jobs.length > 4 ? "manyjobs" : ""}`;
     const apron = document.createElement("div");
     apron.className = "apron";
     const canvas = document.createElement("canvas");
@@ -79,13 +97,17 @@ export class Game implements HudHost {
     this.fitBtn.setAttribute("aria-label", T.wholeAirport);
     this.fitBtn.innerHTML = svg("fit");
     this.fitBtn.onclick = () => this.scene.fit();
-    apron.append(canvas, this.banner, this.fitBtn);
-    this.scene = new Scene(canvas, AIRPORTS[this.shift.airport]);
+    this.subs = document.createElement("div");
+    this.subs.className = "subs";
+    this.cardsEl = document.createElement("div");
+    this.cardsEl.className = "wavecards";
+    apron.append(canvas, this.banner, this.subs, this.fitBtn);
+    this.scene = new Scene(canvas, def);
     this.hud = new Hud(this);
-    this.el.append(this.hud.top, apron, this.hud.strip, this.hud.actions);
+    this.el.append(this.hud.top, apron, this.hud.strip, this.hud.actions, this.cardsEl);
     root.append(this.el);
-    if (!opts.demo) {
-      this.coach = new Coach(this.el, this.shift.coach, opts.seen, opts.onSeen);
+    if (!this.demo) {
+      this.coach = new Coach(this.el, opts.mode === "campaign" ? this.shift.coach : "", opts.seen, opts.onSeen);
       this.bindInput(canvas);
     }
     this.layout();
@@ -123,6 +145,7 @@ export class Game implements HudHost {
     if (f && canAssign(this.state, f, gate)) {
       assignGate(this.state, f.id, gate);
       sfx.order();
+      this.say("cleared", T.radio.cleared(f.call, AIRPORTS[this.state.airport].gates[gate].label));
     } else sfx.deny();
   }
 
@@ -135,12 +158,14 @@ export class Game implements HudHost {
       sfx.order();
       return;
     }
-    if (!jobBlock(f, type) && orderJob(this.state, f.id, type)) sfx.order();
-    else sfx.deny();
+    if (!jobBlock(f, type) && orderJob(this.state, f.id, type)) {
+      sfx.order();
+      if (type === "pushback") this.say("push", T.radio.push(f.call));
+    } else sfx.deny();
   }
 
   togglePause(): void {
-    if (this.state.over) return;
+    if (this.state.over || this.offering) return;
     this.paused = !this.paused;
     (this.paused ? sfx.pause : sfx.resume)();
   }
@@ -220,7 +245,7 @@ export class Game implements HudHost {
       { passive: false },
     );
     const key = (e: KeyboardEvent) => {
-      if (this.covered) return;
+      if (this.covered || this.offering) return;
       if (e.code === "Space") {
         e.preventDefault();
         this.togglePause();
@@ -246,15 +271,44 @@ export class Game implements HudHost {
     this.select(list[(i + dir + list.length) % list.length].id);
   }
 
+  // ----- Endless: a choice of bonuses after every wave ------------------------------------------
+
+  private offer(): void {
+    this.offering = true;
+    this.paused = false;
+    const cards = drawCards(this.state);
+    this.cardsEl.innerHTML = `<div class="wavebox"><h3>${T.endless.waveDone(this.state.wave + 1)}</h3><p>${T.endless.pick}</p><div class="wcards">${cards
+      .map((c, i) => {
+        const t = cardText(c);
+        return `<button class="wcard" data-i="${i}">${svg(CARD_ICON[c.k])}<b>${t.title}</b><small>${t.sub}</small></button>`;
+      })
+      .join("")}</div></div>`;
+    this.cardsEl.classList.add("show");
+    sfx.ready();
+    this.cardsEl.onclick = (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>("[data-i]");
+      if (!b) return;
+      applyCard(this.state, cards[Number(b.dataset.i)]);
+      this.state.wave++;
+      nextWave(this.state);
+      this.offering = false;
+      this.cardsEl.classList.remove("show");
+      sfx.buy();
+      this.opts.onWave?.(this.state.wave + 1);
+      this.saveNow();
+    };
+  }
+
   // ----- Each frame -------------------------------------------------------------------------
 
   frame(dt: number): void {
     this.time += dt;
     const ev: Ev[] = [];
-    this.frozen = !this.covered && !!this.coach?.update(this, dt);
-    const running = !this.paused && !this.frozen && !this.covered && !this.state.over;
+    this.frozen = !this.covered && !this.offering && !!this.coach?.update(this, dt);
+    const running = !this.paused && !this.frozen && !this.covered && !this.offering && !this.state.over;
     if (running) {
-      this.acc = Math.min(this.acc + dt * SPEED, 0.25 * SPEED);
+      const speed = this.opts.speed * TEST_SPEED;
+      this.acc = Math.min(this.acc + dt * speed, 0.25 * Math.max(1, speed));
       while (this.acc >= STEP && !this.state.over) {
         if (this.bot) botStep(this.state, this.bot);
         step(this.state, STEP, ev);
@@ -262,15 +316,20 @@ export class Game implements HudHost {
       }
     } else if (this.paused && !this.covered) this.state.pausedFor += dt;
     this.react(ev);
+    if (this.state.endless && !this.state.over && !this.offering && !this.demo && waveDone(this.state)) this.offer();
 
     // A plane that has left the gates can't be given orders any more.
     const sel = this.state.flights[this.sel];
     if (sel && sel.st !== "holding" && !HAS_GATE.includes(sel.st)) this.sel = -1;
 
     this.banner.classList.toggle("show", this.paused && !this.covered && !this.state.over);
-    this.fitBtn.classList.toggle("show", this.scene.zoomed && !this.opts.demo);
-    this.scene.draw(this.state, this.sel, this.time, running || this.opts.demo ? dt : 0, this.paused && !this.covered);
-    if (!this.opts.demo) this.hud.update();
+    this.fitBtn.classList.toggle("show", this.scene.zoomed && !this.demo);
+    this.subs.classList.toggle("show", this.time < this.subUntil && !this.paused);
+    this.scene.draw(this.state, this.sel, this.time, running || this.demo ? dt : 0, this.paused && !this.covered);
+    if (!this.demo) {
+      this.hud.update();
+      this.tuneMusic(dt);
+    }
 
     if (this.state.over && !this.ended) {
       // Let the last moment sink in before the results come up.
@@ -280,23 +339,43 @@ export class Game implements HudHost {
         this.opts.onOver(this.state);
       }
     }
-    if (!this.opts.demo && !this.state.over) {
+    if (!this.demo && !this.state.over) {
       this.sinceSave += dt;
       if (this.sinceSave > 4) this.saveNow();
     }
   }
 
+  /** Calm music while it is quiet, the busy track when most gates are working. */
+  private tuneMusic(dt: number): void {
+    if (this.state.over || this.covered) return;
+    const active = this.state.flights.filter((f) => f.st === "holding" || HAS_GATE.includes(f.st)).length;
+    const open = this.state.gates.filter((g) => g.open).length;
+    const busy = active >= Math.max(3, open);
+    this.busyFor = busy ? Math.min(6, this.busyFor + dt) : Math.max(0, this.busyFor - dt * 0.5);
+    if (this.busyFor > 4) music("busy");
+    else if (this.busyFor < 1) music("calm");
+  }
+
   saveNow(): void {
     this.sinceSave = 0;
-    if (!this.opts.demo && !this.state.over && this.state.t > 1) this.opts.onSave(this.state);
+    if (!this.demo && !this.state.over && this.state.t > 1) this.opts.onSave(this.state);
+  }
+
+  /** A line on the radio, with its text on screen if subtitles are on. */
+  private say(line: string, text: string): void {
+    if (this.demo) return;
+    radio(line);
+    if (!this.opts.subs) return;
+    this.subs.textContent = text;
+    this.subUntil = this.time + 3.200;
   }
 
   private react(ev: Ev[]): void {
-    const demo = !!this.opts.demo;
+    const demo = this.demo;
     const def = this.scene.def;
     for (const e of ev) {
-      if (e.k === "offBlock") {
-        const f = this.state.flights[e.id];
+      const f = "id" in e ? this.state.flights[e.id] : null;
+      if (e.k === "offBlock" && f) {
         const at = def.stand(f.gate, f.size);
         if (e.early >= 0) {
           this.scene.addFloater(at, `+${e.pts}`, "#14915a", true);
@@ -304,24 +383,46 @@ export class Game implements HudHost {
         } else {
           this.scene.addFloater(at, `+${e.pts}`, "#c7343a", true);
           this.scene.addFloater({ x: at.x, y: at.y + 34 }, T.late, "#c7343a");
+          this.say("late", T.radio.late(f.call));
         }
         if (!demo) (e.early >= 0 ? sfx.onTime : sfx.late)();
-      } else if (e.k === "diverted") {
+      } else if (e.k === "diverted" && f) {
         const h = def.hold;
         this.scene.addFloater({ x: h.cx, y: h.cy + 40 }, T.divertedFloat, "#c7343a", true);
         if (!demo) sfx.diverted();
-      } else if (demo) continue;
-      else if (e.k === "arrive") {
+        this.say("diverted", T.radio.diverted(f.call));
+      } else if (e.k === "fault" && f) {
+        this.scene.addFloater(def.stand(f.gate, f.size), T.faultFloat, "#c7343a", true);
+        if (!demo) sfx.fault();
+        this.say("fault", T.radio.fault(f.call));
+      } else if (e.k === "deiceExpired" && f) {
+        this.scene.addFloater(def.stand(f.gate, f.size), T.iceFloat, "#c7343a", true);
+        if (!demo) sfx.warn();
+      } else if (demo || !f) {
+        if (e.k === "over" && !demo) (e.won ? sfx.win : sfx.lose)();
+      } else if (e.k === "arrive") {
         sfx.arrive();
-        if (this.state.holding.length >= this.state.holdSlots) sfx.warn();
+        if (this.state.holding.length >= this.state.holdSlots) {
+          sfx.warn();
+          this.say("holdfull", T.radio.holdFull);
+        } else if (f.special === "vip") this.say("vip", T.radio.vip(f.call));
+        else if (f.special === "med") this.say("med", T.radio.med(f.call));
+        else this.say("arrive", T.radio.arrive(f.call));
         // Nothing picked yet: offer the new arrival straight away.
         if (this.sel < 0 && this.opts.seen.tapPlane) this.sel = e.id;
-      } else if (e.k === "ready") sfx.ready();
-      else if (e.k === "jobDone") sfx.jobDone();
-      else if (e.k === "takeoff") sfx.takeoff();
-      else if (e.k === "landed") sfx.landed();
+      } else if (e.k === "ready") {
+        sfx.ready();
+        this.say("ready", T.radio.ready(f.call));
+      } else if (e.k === "jobDone") {
+        sfx.jobDone();
+        if (e.job === "deice") sfx.spray();
+      } else if (e.k === "jobStart") {
+        if (e.job === "deice") sfx.spray();
+      } else if (e.k === "takeoff") {
+        sfx.takeoff();
+        this.say("takeoff", T.radio.takeoff(f.call));
+      } else if (e.k === "landed") sfx.landed();
       else if (e.k === "retimed") sfx.warn();
-      else if (e.k === "over") (e.won ? sfx.win : sfx.lose)();
     }
   }
 }

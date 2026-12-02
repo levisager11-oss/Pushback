@@ -1,8 +1,8 @@
 // Draws the airport and everything on it, and answers "what did the player tap?".
 
-import { PLANE, type AirportDef } from "../sim/airport";
+import { PLANE, type AirportDef, type Theme } from "../sim/airport";
 import { angDiff, clamp, lerp, spline, type Pt } from "../sim/geom";
-import { AIRLINES, VEH, canAssign, flightPose, serviceDone, type Pose } from "../sim/sim";
+import { AIRLINES, VEH, canAssign, flightPose, prereqOk, serviceDone, type Pose } from "../sim/sim";
 import type { Flight, JobType, State, Vehicle } from "../sim/types";
 import { JOB_COLOR, drawIcon, type IconName } from "./icons";
 import { drawPlane, drawPlaneShadow, drawVehicle } from "./sprites";
@@ -19,21 +19,40 @@ export interface Floater {
 export type Hit = { k: "flight"; id: number } | { k: "gate"; id: number } | null;
 
 const C = {
-  seaTop: "#7fd0dc",
-  seaBot: "#58b9cf",
   foam: "rgba(255,255,255,.55)",
-  sand: "#f6e7c1",
-  grass: "#b9dc9f",
-  apron: "#e3e7ea",
-  apronEdge: "#cdd3d8",
-  taxi: "#9aa6b1",
-  runway: "#4b5763",
-  road: "#c9d0d6",
   yellow: "#f4c531",
   ink: "#14213d",
   good: "#22b573",
   warn: "#f5a623",
   bad: "#e5484d",
+};
+
+interface Look {
+  bgTop: string;
+  bgBot: string;
+  ground: string;
+  apron: string;
+  apronEdge: string;
+  taxi: string;
+  runway: string;
+  shoulder: string;
+  road: string;
+  roof: string;
+  tree: string;
+  treeDark: string;
+  night: boolean;
+}
+
+/** How wide a stand of each size is. */
+const PITCH = { S: 200, M: 250, L: 320 };
+
+const LOOK: Record<Theme, Look> = {
+  island: { bgTop: "#7fd0dc", bgBot: "#58b9cf", ground: "#b9dc9f", apron: "#e3e7ea", apronEdge: "#cdd3d8", taxi: "#9aa6b1", runway: "#4b5763", shoulder: "#d9cfae", road: "#c9d0d6", roof: "#ff7a59", tree: "#4fae6b", treeDark: "#3c8f55", night: false },
+  country: { bgTop: "#b3d98f", bgBot: "#a3cf83", ground: "#aed58b", apron: "#e6e9e4", apronEdge: "#cfd5c8", taxi: "#9ea8a4", runway: "#4d5860", shoulder: "#c4d3a0", road: "#ccd2cc", roof: "#3b6fe0", tree: "#4a9a52", treeDark: "#357a3e", night: false },
+  winter: { bgTop: "#f2f6f9", bgBot: "#e2ebf2", ground: "#eaf1f6", apron: "#dbe3ea", apronEdge: "#c3ced9", taxi: "#93a1b0", runway: "#465360", shoulder: "#f8fbfd", road: "#c2ccd6", roof: "#3aa7d9", tree: "#3f7f66", treeDark: "#2f6450", night: false },
+  city: { bgTop: "#d9dee3", bgBot: "#ccd3da", ground: "#d3d9de", apron: "#e6e9ec", apronEdge: "#c5ccd3", taxi: "#98a3ae", runway: "#48535e", shoulder: "#bcc5cd", road: "#c9d0d6", roof: "#7a4fd6", tree: "#5aa867", treeDark: "#418a4f", night: false },
+  night: { bgTop: "#cfd6de", bgBot: "#c2cad4", ground: "#c8d0d8", apron: "#e2e6ea", apronEdge: "#bec6cf", taxi: "#96a1ad", runway: "#454f5a", shoulder: "#b4bdc7", road: "#c6cdd4", roof: "#e0a526", tree: "#5aa867", treeDark: "#418a4f", night: true },
+  coast: { bgTop: "#bfe0a0", bgBot: "#a9d58e", ground: "#b4da98", apron: "#e6e9ea", apronEdge: "#cbd2d6", taxi: "#9aa5af", runway: "#49545f", shoulder: "#cfd9b0", road: "#cad1d6", roof: "#1fa3a3", tree: "#4fa560", treeDark: "#3a874a", night: false },
 };
 
 export class Scene {
@@ -190,7 +209,7 @@ export class Scene {
     for (const g of this.def.gates) {
       if (!state.gates[g.id].open) continue;
       const c = this.def.stand(g.id, g.size);
-      const half = PLANE[g.size].span / 2 + 24;
+      const half = PLANE[g.size].span / 2 + 20;
       if (Math.abs(wp.x - c.x) < half && wp.y > g.noseY - 30 && wp.y < this.def.laneY - 20) return { k: "gate", id: g.id };
     }
     return null;
@@ -203,9 +222,10 @@ export class Scene {
     const def = this.def;
     const z = this.cam.z;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const look = LOOK[def.theme];
     const sea = ctx.createLinearGradient(0, 0, 0, this.h);
-    sea.addColorStop(0, C.seaTop);
-    sea.addColorStop(1, C.seaBot);
+    sea.addColorStop(0, look.bgTop);
+    sea.addColorStop(1, look.bgBot);
     ctx.fillStyle = sea;
     ctx.fillRect(0, 0, this.w, this.h);
 
@@ -214,7 +234,7 @@ export class Scene {
     if (this.turned) ctx.rotate(-Math.PI / 2);
     ctx.scale(z, z);
     ctx.translate(-this.cam.x, -this.cam.y);
-    this.drawGround(ctx, state, sel, time);
+    this.drawGround(ctx, look, state, sel, time);
 
     const selFlight = sel >= 0 ? state.flights[sel] : null;
     const poses = new Map<number, Pose>();
@@ -270,7 +290,7 @@ export class Scene {
       if (v.st !== "working" || v.type === "tug") continue;
       const f = state.flights[v.flight];
       const c = def.stand(f.gate, f.size);
-      const tx = v.type === "fuel" ? c.x - PLANE[f.size].span * 0.3 : c.x + 6;
+      const tx = v.type === "fuel" ? c.x - PLANE[f.size].span * 0.3 : v.x < c.x ? c.x - 6 : c.x + 6;
       ctx.strokeStyle = JOB_COLOR[v.type];
       ctx.lineWidth = v.type === "fuel" ? 3 : 6;
       ctx.lineCap = "round";
@@ -312,6 +332,7 @@ export class Scene {
       const engines = f.st !== "atGate" || f.readyAt > 0;
       drawPlane(ctx, f.size, p.x, p.y, p.a, p.alt, AIRLINES[f.airline].color, time, engines);
     }
+    if (look.night) this.drawNight(ctx, state, poses, time);
     ctx.restore();
 
     this.drawHold(ctx, state, sel, time);
@@ -356,70 +377,109 @@ export class Scene {
     return { land: this.landPath, grass: this.grassPath };
   }
 
-  private drawGround(ctx: CanvasRenderingContext2D, state: State, sel: number, time: number): void {
+  private drawGround(ctx: CanvasRenderingContext2D, look: Look, state: State, sel: number, time: number): void {
     const def = this.def;
-    const { land, grass } = this.land();
     const rw = def.runway;
+    const shadow = "rgba(20,40,60,.16)";
 
-    // Sea: slow wave marks.
-    ctx.strokeStyle = "rgba(255,255,255,.28)";
-    ctx.lineWidth = 3;
-    ctx.lineCap = "round";
-    for (let i = 0; i < 26; i++) {
-      const wx = ((i * 337) % 1500) - 200 + Math.sin(time * 0.4 + i) * 10;
-      const wy = ((i * 211) % 950) - 70;
-      this.upright(ctx, wx, wy, () => {
-        ctx.beginPath();
-        ctx.moveTo(-14, 0);
-        ctx.quadraticCurveTo(0, -6, 14, 0);
-        ctx.stroke();
-      });
+    if (def.theme === "island") {
+      const { land, grass } = this.land();
+      // Sea: slow wave marks.
+      ctx.strokeStyle = "rgba(255,255,255,.28)";
+      ctx.lineWidth = 3;
+      ctx.lineCap = "round";
+      for (let i = 0; i < 26; i++) {
+        const wx = ((i * 337) % 1500) - 200 + Math.sin(time * 0.4 + i) * 10;
+        const wy = ((i * 211) % 950) - 70;
+        this.upright(ctx, wx, wy, () => {
+          ctx.beginPath();
+          ctx.moveTo(-14, 0);
+          ctx.quadraticCurveTo(0, -6, 14, 0);
+          ctx.stroke();
+        });
+      }
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = C.foam;
+      ctx.lineWidth = 26 + Math.sin(time * 0.9) * 4;
+      ctx.stroke(land);
+      ctx.fillStyle = "#f6e7c1";
+      ctx.fill(land);
+      ctx.fillStyle = look.ground;
+      ctx.fill(grass);
+    } else if (def.theme === "coast") {
+      // The sea lies beyond the runway.
+      const y = rw.y + 80;
+      ctx.fillStyle = "#f3e6c2";
+      ctx.fillRect(-900, y - 14, def.world.w + 1800, 900);
+      ctx.fillStyle = "#63bfd3";
+      ctx.fillRect(-900, y + 6 + Math.sin(time * 0.9) * 2, def.world.w + 1800, 900);
+      ctx.fillStyle = C.foam;
+      ctx.fillRect(-900, y + 4 + Math.sin(time * 0.9) * 2, def.world.w + 1800, 5);
     }
+
+    // Things on the ground around the airport.
     for (const d of def.decor) {
-      if (d.k !== "boat") continue;
-      ctx.save();
-      ctx.translate(d.x + Math.sin(time * 0.25 + d.x) * 6, d.y);
-      ctx.rotate(d.a);
-      ctx.strokeStyle = "rgba(255,255,255,.45)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(-34, -5);
-      ctx.lineTo(-12, 0);
-      ctx.lineTo(-34, 5);
-      ctx.stroke();
-      ctx.fillStyle = "#fff";
-      ctx.beginPath();
-      ctx.moveTo(15, 0);
-      ctx.quadraticCurveTo(4, -7, -12, -5);
-      ctx.lineTo(-12, 5);
-      ctx.quadraticCurveTo(4, 7, 15, 0);
-      ctx.fill();
-      ctx.fillStyle = "#ff8a6b";
-      ctx.fillRect(-8, -2.500, 9, 5);
-      ctx.restore();
+      if (d.k === "field") {
+        ctx.save();
+        ctx.translate(d.x, d.y);
+        ctx.rotate(d.a);
+        ctx.fillStyle = d.c;
+        ctx.beginPath();
+        ctx.roundRect(-d.w / 2, -d.h / 2, d.w, d.h, 8);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,.22)";
+        ctx.lineWidth = 2;
+        for (let k = -d.h / 2 + 12; k < d.h / 2; k += 14) {
+          ctx.beginPath();
+          ctx.moveTo(-d.w / 2 + 8, k);
+          ctx.lineTo(d.w / 2 - 8, k);
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if (d.k === "lake") {
+        ctx.fillStyle = "#cfe6f3";
+        ctx.beginPath();
+        ctx.ellipse(d.x, d.y, d.rx, d.ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,.8)";
+        ctx.lineWidth = 4;
+        ctx.stroke();
+      } else if (d.k === "boat") {
+        ctx.save();
+        ctx.translate(d.x + Math.sin(time * 0.25 + d.x) * 6, d.y);
+        ctx.rotate(d.a);
+        ctx.strokeStyle = "rgba(255,255,255,.45)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-34, -5);
+        ctx.lineTo(-12, 0);
+        ctx.lineTo(-34, 5);
+        ctx.stroke();
+        ctx.fillStyle = "#fff";
+        ctx.beginPath();
+        ctx.moveTo(15, 0);
+        ctx.quadraticCurveTo(4, -7, -12, -5);
+        ctx.lineTo(-12, 5);
+        ctx.quadraticCurveTo(4, 7, 15, 0);
+        ctx.fill();
+        ctx.fillStyle = "#ff8a6b";
+        ctx.fillRect(-8, -2.500, 9, 5);
+        ctx.restore();
+      }
     }
-
-    ctx.lineJoin = "round";
-    ctx.strokeStyle = C.foam;
-    ctx.lineWidth = 26 + Math.sin(time * 0.9) * 4;
-    ctx.stroke(land);
-    ctx.fillStyle = C.sand;
-    ctx.fill(land);
-    ctx.fillStyle = C.grass;
-    ctx.fill(grass);
 
     // Runway.
-    ctx.fillStyle = "#d9cfae";
+    ctx.fillStyle = look.shoulder;
     ctx.beginPath();
     ctx.roundRect(rw.x1 - 14, rw.y - rw.w / 2 - 9, rw.x2 - rw.x1 + 28, rw.w + 18, 16);
     ctx.fill();
-    ctx.fillStyle = C.runway;
+    ctx.fillStyle = look.runway;
     ctx.beginPath();
     ctx.roundRect(rw.x1, rw.y - rw.w / 2, rw.x2 - rw.x1, rw.w, 8);
     ctx.fill();
 
     // Taxiways and apron.
-    ctx.strokeStyle = C.taxi;
+    ctx.strokeStyle = look.taxi;
     ctx.lineWidth = 50;
     ctx.lineCap = "butt";
     ctx.beginPath();
@@ -437,11 +497,11 @@ export class Scene {
     const ax1 = def.roadX1 - 34;
     const ax2 = def.roadX2 + 34;
     const ay1 = def.roadY - 64;
-    ctx.fillStyle = C.apronEdge;
+    ctx.fillStyle = look.apronEdge;
     ctx.beginPath();
     ctx.roundRect(ax1 - 5, ay1 - 5, ax2 - ax1 + 10, def.laneY - 20 - ay1 + 10, 26);
     ctx.fill();
-    ctx.fillStyle = C.apron;
+    ctx.fillStyle = look.apron;
     ctx.beginPath();
     ctx.roundRect(ax1, ay1, ax2 - ax1, def.laneY - 20 - ay1, 22);
     ctx.fill();
@@ -480,8 +540,8 @@ export class Scene {
       ctx.stroke();
     }
 
-    // Service road with its parking bays.
-    ctx.strokeStyle = C.road;
+    // Service road with the parking bays that are in use.
+    ctx.strokeStyle = look.road;
     ctx.lineWidth = 34;
     ctx.lineCap = "round";
     ctx.beginPath();
@@ -497,20 +557,18 @@ export class Scene {
     ctx.lineTo(def.roadX2, def.roadY);
     ctx.stroke();
     ctx.setLineDash([]);
-    for (const type of Object.keys(def.depot) as (keyof typeof def.depot)[]) {
-      const nodes = [...(def.depot[type] ?? []), ...(state.mods.depot2 ? (def.depot2[type] ?? []) : [])];
-      const inUse = state.vehicles.filter((v) => v.type === type).length;
-      nodes.forEach((n, i) => {
-        if (i >= inUse) return;
-        const p = def.graph.nodes[n];
-        ctx.fillStyle = "rgba(255,255,255,.55)";
-        ctx.strokeStyle = JOB_COLOR[type];
-        ctx.lineWidth = 2.500;
-        ctx.beginPath();
-        ctx.roundRect(p.x - 15, p.y - 27, 30, 54, 6);
-        ctx.fill();
-        ctx.stroke();
-      });
+    for (const v of state.vehicles) {
+      const a = def.depot[v.type] ?? [];
+      const node = v.slot < a.length ? a[v.slot] : (def.depot2[v.type] ?? [])[v.slot - a.length];
+      const p = def.graph.nodes[node];
+      if (!p) continue;
+      ctx.fillStyle = "rgba(255,255,255,.55)";
+      ctx.strokeStyle = JOB_COLOR[v.type];
+      ctx.lineWidth = 2.500;
+      ctx.beginPath();
+      ctx.roundRect(p.x - 15, p.y - 27, 30, 54, 6);
+      ctx.fill();
+      ctx.stroke();
     }
 
     // Stands.
@@ -518,6 +576,17 @@ export class Scene {
     for (const g of def.gates) {
       const open = state.gates[g.id].open;
       const c = def.stand(g.id, g.size);
+      const hw = PLANE[g.size].span / 2 + 16;
+      const len = PLANE[g.size].len;
+      if (g.airline && open) {
+        // A home gate: a band in the airline's colour across the stand.
+        ctx.fillStyle = AIRLINES[g.airline].color;
+        ctx.globalAlpha = 0.28;
+        ctx.beginPath();
+        ctx.roundRect(g.x - hw, g.noseY - 14, hw * 2, 12, 6);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
       ctx.strokeStyle = open ? C.yellow : "rgba(150,160,170,.7)";
       ctx.lineWidth = 2.500;
       ctx.beginPath();
@@ -526,7 +595,7 @@ export class Scene {
       ctx.moveTo(g.x - 14, g.noseY - 6);
       ctx.lineTo(g.x + 14, g.noseY - 6);
       ctx.stroke();
-      ctx.font = "800 30px ui-rounded, system-ui, sans-serif";
+      ctx.font = `800 ${g.size === "S" ? 30 : g.size === "M" ? 36 : 44}px ui-rounded, system-ui, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = open ? "rgba(20,33,61,.5)" : "rgba(20,33,61,.22)";
@@ -535,14 +604,14 @@ export class Scene {
         // Closed stand: hatched, with cones.
         ctx.save();
         ctx.beginPath();
-        ctx.roundRect(g.x - 62, g.noseY - 8, 124, 150, 12);
+        ctx.roundRect(g.x - hw, g.noseY - 8, hw * 2, len + 50, 12);
         ctx.clip();
         ctx.strokeStyle = "rgba(240,150,40,.4)";
         ctx.lineWidth = 7;
-        for (let k = -200; k < 200; k += 26) {
+        for (let k = -hw - len; k < hw + len; k += 26) {
           ctx.beginPath();
           ctx.moveTo(g.x + k, g.noseY - 10);
-          ctx.lineTo(g.x + k + 150, g.noseY + 145);
+          ctx.lineTo(g.x + k + len + 50, g.noseY + len + 45);
           ctx.stroke();
         }
         ctx.restore();
@@ -567,7 +636,7 @@ export class Scene {
         ctx.setLineDash([14, 9]);
         ctx.lineDashOffset = -time * 24;
         ctx.beginPath();
-        ctx.roundRect(g.x - 64, g.noseY - 12, 128, c.y - g.noseY + 78, 16);
+        ctx.roundRect(g.x - hw, g.noseY - 12, hw * 2, c.y - g.noseY + len / 2 + 28, 16);
         ctx.fill();
         ctx.stroke();
         ctx.setLineDash([]);
@@ -577,7 +646,7 @@ export class Scene {
     // Buildings and trees.
     for (const d of def.decor) {
       if (d.k === "terminal") {
-        ctx.fillStyle = "rgba(20,40,60,.16)";
+        ctx.fillStyle = shadow;
         ctx.beginPath();
         ctx.roundRect(d.x + 6, d.y + 9, d.w, d.h, 16);
         ctx.fill();
@@ -585,7 +654,7 @@ export class Scene {
         ctx.beginPath();
         ctx.roundRect(d.x, d.y, d.w, d.h, 16);
         ctx.fill();
-        ctx.fillStyle = "#ff7a59";
+        ctx.fillStyle = look.roof;
         ctx.beginPath();
         ctx.roundRect(d.x + 12, d.y + 12, d.w - 24, d.h * 0.42, 9);
         ctx.fill();
@@ -600,7 +669,7 @@ export class Scene {
         ctx.lineWidth = 9;
         ctx.lineCap = "round";
         for (const g of def.gates) {
-          if (g.x < d.x || g.x > d.x + d.w) continue;
+          if (g.x - 28 < d.x + 10 || g.x - 28 > d.x + d.w - 10) continue;
           ctx.beginPath();
           ctx.moveTo(g.x - 28, d.y + d.h - 2);
           ctx.lineTo(g.x - 28, def.roadY - 24);
@@ -608,7 +677,7 @@ export class Scene {
         }
         ctx.lineCap = "butt";
       } else if (d.k === "building") {
-        ctx.fillStyle = "rgba(20,40,60,.16)";
+        ctx.fillStyle = shadow;
         ctx.beginPath();
         ctx.roundRect(d.x + 5, d.y + 7, d.w, d.h, 10);
         ctx.fill();
@@ -621,7 +690,7 @@ export class Scene {
         ctx.roundRect(d.x + 8, d.y + 8, d.w - 16, d.h - 16, 6);
         ctx.fill();
       } else if (d.k === "tank") {
-        ctx.fillStyle = "rgba(20,40,60,.16)";
+        ctx.fillStyle = shadow;
         ctx.beginPath();
         ctx.arc(d.x + 5, d.y + 7, d.r, 0, Math.PI * 2);
         ctx.fill();
@@ -647,7 +716,7 @@ export class Scene {
         ctx.beginPath();
         ctx.arc(d.x, d.y, 13, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "#ff7a59";
+        ctx.fillStyle = look.roof;
         ctx.beginPath();
         ctx.arc(d.x, d.y, 5, 0, Math.PI * 2);
         ctx.fill();
@@ -664,18 +733,123 @@ export class Scene {
         ctx.beginPath();
         ctx.arc(d.x + 4, d.y + 6, d.r * 0.9, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "#4fae6b";
+        ctx.fillStyle = look.tree;
         for (let i = 0; i < 6; i++) {
           const a = (i / 6) * Math.PI * 2 + sway + d.x;
           ctx.beginPath();
           ctx.ellipse(d.x + Math.cos(a) * d.r * 0.55, d.y + Math.sin(a) * d.r * 0.55, d.r * 0.62, d.r * 0.26, a, 0, Math.PI * 2);
           ctx.fill();
         }
-        ctx.fillStyle = "#3c8f55";
+        ctx.fillStyle = look.treeDark;
         ctx.beginPath();
         ctx.arc(d.x, d.y, d.r * 0.22, 0, Math.PI * 2);
         ctx.fill();
+      } else if (d.k === "tree") {
+        ctx.fillStyle = "rgba(20,40,60,.15)";
+        ctx.beginPath();
+        ctx.arc(d.x + 4, d.y + 6, d.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = look.treeDark;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = look.tree;
+        ctx.beginPath();
+        ctx.arc(d.x - d.r * 0.2, d.y - d.r * 0.22, d.r * 0.68, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (d.k === "pine") {
+        ctx.fillStyle = "rgba(20,40,60,.13)";
+        ctx.beginPath();
+        ctx.arc(d.x + 4, d.y + 6, d.r, 0, Math.PI * 2);
+        ctx.fill();
+        // A snowy pine seen from above: a dark star with a white middle.
+        ctx.fillStyle = look.treeDark;
+        ctx.beginPath();
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2 + d.x;
+          const r = i % 2 ? d.r * 0.55 : d.r * 1.050;
+          if (i) ctx.lineTo(d.x + Math.cos(a) * r, d.y + Math.sin(a) * r);
+          else ctx.moveTo(d.x + Math.cos(a) * r, d.y + Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "#fff";
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.r * 0.42, 0, Math.PI * 2);
+        ctx.fill();
       }
+    }
+  }
+
+  /** Night: everything goes dark blue, then the lights come on. */
+  private drawNight(ctx: CanvasRenderingContext2D, state: State, poses: Map<number, Pose>, time: number): void {
+    const def = this.def;
+    const rw = def.runway;
+    ctx.save();
+    ctx.globalCompositeOperation = "multiply";
+    ctx.fillStyle = "#3a4a78";
+    ctx.fillRect(-1500, -1200, def.world.w + 3000, def.world.h + 2400);
+    ctx.globalCompositeOperation = "screen";
+    const glow = (x: number, y: number, r: number, color: string) => {
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, color);
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    };
+    // Floodlights over the open stands and along the terminal.
+    for (const g of def.gates) {
+      if (!state.gates[g.id].open) continue;
+      const c = def.stand(g.id, g.size);
+      glow(g.x, c.y, PLANE[g.size].len * 0.95, "rgba(255,226,170,.62)");
+    }
+    for (let x = def.roadX1; x <= def.roadX2; x += 170) glow(x, def.roadY - 20, 120, "rgba(255,226,170,.4)");
+    ctx.restore();
+    // Runway and taxiway lights.
+    ctx.fillStyle = "#fff6d8";
+    for (let x = rw.x1 + 20; x < rw.x2; x += 70) {
+      for (const y of [rw.y - rw.w / 2 - 4, rw.y + rw.w / 2 + 4]) {
+        ctx.beginPath();
+        ctx.arc(x, y, 3.200, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.fillStyle = "#6fb6ff";
+    for (let x = def.entryX + 40; x < def.exitX; x += 60) {
+      for (const y of [def.laneY - 25, def.laneY + 25]) {
+        ctx.beginPath();
+        ctx.arc(x, y, 2.600, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // Lights on the planes: red and green wing tips, a white flash on the tail.
+    for (const f of state.flights) {
+      const p = poses.get(f.id);
+      if (!p) continue;
+      const hs = PLANE[f.size].span / 2;
+      const nx = -Math.sin(p.a);
+      const ny = Math.cos(p.a);
+      for (const [side, col] of [[-1, "#ff5a5a"], [1, "#5aff8a"]] as const) {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(p.x + nx * hs * side, p.y + ny * hs * side, 3.500, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (Math.sin(time * 6 + f.id) > 0.75) {
+        ctx.fillStyle = "#fff";
+        ctx.beginPath();
+        ctx.arc(p.x - Math.cos(p.a) * PLANE[f.size].len * 0.48, p.y - Math.sin(p.a) * PLANE[f.size].len * 0.48, 4.500, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // Headlights.
+    ctx.fillStyle = "rgba(255,240,180,.9)";
+    for (const v of state.vehicles) {
+      if (v.st !== "toJob" && v.st !== "toDepot" && v.st !== "pushing") continue;
+      const a = this.vAng.get(v.id) ?? v.a;
+      ctx.beginPath();
+      ctx.arc(v.x + Math.cos(a) * 20, v.y + Math.sin(a) * 20, 4.500, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
@@ -713,7 +887,7 @@ export class Scene {
       const s = this.toScreen(p);
       const r = Math.max(15, (PLANE[f.size].len / 2 + 8) * z);
       if (f.st === "holding") {
-        const left = clamp(1 - (state.t - f.holdSince) / state.patience, 0, 1);
+        const left = clamp(1 - (state.t - f.holdSince) / f.patience, 0, 1);
         ctx.lineWidth = 3.500;
         ctx.strokeStyle = "rgba(255,255,255,.5)";
         ctx.beginPath();
@@ -731,6 +905,14 @@ export class Scene {
         ctx.fill();
         drawIcon(ctx, "check", s.x + r * 0.75, s.y - r * 0.75, 10, "#fff");
       }
+      if (f.special) {
+        // Private jets and rescue flights stand out in the pattern.
+        ctx.fillStyle = f.special === "vip" ? "#2b2f3a" : C.bad;
+        ctx.beginPath();
+        ctx.arc(s.x - r * 0.75, s.y - r * 0.75, 8, 0, Math.PI * 2);
+        ctx.fill();
+        drawIcon(ctx, f.special === "vip" ? "star" : "med", s.x - r * 0.75, s.y - r * 0.75, 10, f.special === "vip" ? "#ffd166" : "#fff");
+      }
       if (f.id === sel) {
         ctx.strokeStyle = C.ink;
         ctx.lineWidth = 2.500;
@@ -747,7 +929,9 @@ export class Scene {
   /** Time left and job dots under each parked plane, at a size that stays readable on phones. */
   private drawBadges(ctx: CanvasRenderingContext2D, state: State, time: number): void {
     const z = this.cam.z;
-    const pr = clamp(z * 20, 6.500, 12);
+    // Far out there is no room for icons: the jobs become plain coloured dots.
+    const small = z < 0.36;
+    const prBase = small ? 4.200 : clamp(z * 20, 7, 12);
     for (const f of state.flights) {
       if (f.st !== "atGate" && f.st !== "taxiIn" && f.st !== "landing" && f.st !== "cleared") continue;
       const c = this.def.stand(f.gate, f.size);
@@ -758,9 +942,16 @@ export class Scene {
       ctx.font = `800 ${fs}px ui-rounded, system-ui, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      const tw = Math.max(ctx.measureText(txt).width + fs * 0.9, fs * 2.100);
-      const n = f.jobs.length;
-      const step = pr * 2 + 2.500;
+      const tag = f.special ? fs * 1.250 : 0;
+      const tw = Math.max(ctx.measureText(txt).width + fs * 0.9, fs * 2.100) + tag;
+      // The row has to fit between the neighbouring stands: finished jobs go first, then the dots shrink.
+      const room = (this.turned ? 330 : PITCH[this.def.gates[f.gate].size]) * z - 6;
+      let jobs = f.jobs.filter((j) => !j.hidden && (j.st !== "done" || !small));
+      if (jobs.length * (prBase * 2 + 2.500) > room) jobs = jobs.filter((j) => j.st !== "done");
+      const n = jobs.length;
+      const pr = Math.max(3.600, Math.min(prBase, (room / Math.max(n, 1) - 2.500) / 2));
+      const icons = pr >= 6.500;
+      const step = pr * 2 + (small ? 2 : 2.500);
       // Upright view: the time sits under the tail with the job dots below it. Turned view: planes lie
       // on their side and are stacked closely, so time and dots share one row under the wing.
       const base = { x: mid.x, y: mid.y + ((this.turned ? PLANE[f.size].span + 20 : PLANE[f.size].len) / 2 + 15) * z };
@@ -778,29 +969,31 @@ export class Scene {
       ctx.roundRect(base.x - tw / 2, base.y - fs * 0.72, tw, fs * 1.440, fs * 0.72);
       ctx.fill();
       ctx.fillStyle = "#fff";
-      ctx.fillText(txt, base.x, base.y + 0.5);
+      ctx.fillText(txt, base.x + tag / 2, base.y + 0.5);
+      if (f.special) drawIcon(ctx, f.special === "vip" ? "star" : "med", base.x - tw / 2 + fs * 0.85, base.y, fs * 0.95, f.special === "vip" ? "#ffd166" : "#ff9aa0");
 
-      f.jobs.forEach((job, i) => {
+      jobs.forEach((job, i) => {
         const x = dotsX + (i - (n - 1) / 2) * step;
         const col = JOB_COLOR[job.type];
-        const locked = job.type === "pushback" && !ready && job.st === "todo";
+        const locked = job.st === "todo" && ((job.type === "pushback" && !ready) || (job.type === "pax" && (job.phase === 0 || !prereqOk(f, "pax"))));
         ctx.beginPath();
         ctx.arc(x, y, pr, 0, Math.PI * 2);
         if (job.st === "done") {
           ctx.fillStyle = "rgba(255,255,255,.92)";
           ctx.fill();
-          drawIcon(ctx, "check", x, y, pr * 1.250, col);
+          if (icons) drawIcon(ctx, "check", x, y, pr * 1.250, col);
           return;
         }
-        ctx.fillStyle = job.st === "todo" ? "rgba(255,255,255,.92)" : col;
+        const hollow = job.st === "todo";
+        ctx.fillStyle = hollow ? "rgba(255,255,255,.92)" : col;
         ctx.globalAlpha = locked ? 0.45 : 1;
         ctx.fill();
-        if (job.st === "todo") {
+        if (hollow) {
           ctx.strokeStyle = col;
-          ctx.lineWidth = 1.800;
+          ctx.lineWidth = small ? 1.500 : 1.800;
           ctx.stroke();
           // Nudge the player: this still has to be ordered.
-          if (!locked && f.st === "atGate") {
+          if (!locked && f.st === "atGate" && icons) {
             ctx.globalAlpha = 0.35 + 0.35 * Math.sin(time * 6) ** 2;
             ctx.lineWidth = 2.500;
             ctx.beginPath();
@@ -809,8 +1002,9 @@ export class Scene {
             ctx.globalAlpha = 1;
           }
         }
-        drawIcon(ctx, job.type as IconName, x, y, pr * 1.200, job.st === "todo" ? col : "#fff");
+        if (icons) drawIcon(ctx, job.type as IconName, x, y, pr * 1.200, hollow ? col : "#fff");
         ctx.globalAlpha = 1;
+        if (!icons) return;
         if (job.st === "working") {
           ctx.strokeStyle = "#fff";
           ctx.lineWidth = 2.400;

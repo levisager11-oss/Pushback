@@ -1,9 +1,9 @@
 // The play screen around the airport: top bar, flight cards and the buttons for the selected plane.
 
 import { JOB_COLOR, svg, type IconName } from "../render/icons";
-import { AIRPORTS } from "../sim/airport";
-import { AIRLINES, canAssign, jobBlock, multiplier, queuePlace, serviceDone } from "../sim/sim";
-import type { Flight, JobType, State } from "../sim/types";
+import { AIRPORTS, fits } from "../sim/airport";
+import { AIRLINES, HOLDOVER, canAssign, jobBlock, jobOf, multiplier, queuePlace, serviceDone } from "../sim/sim";
+import type { Flight, Job, JobType, State } from "../sim/types";
 import { T } from "../strings";
 
 export interface HudHost {
@@ -34,6 +34,8 @@ interface Card {
   bar: HTMLElement;
   sig: string;
 }
+
+const tagOf = (f: Flight): string => (f.special === "vip" ? T.tag.vip : f.special === "med" ? T.tag.med : f.retimed === "early" ? T.tag.early : f.retimed === "late" ? T.tag.late : f.quick ? T.tag.quick : f.cargo ? T.tag.cargo : "");
 
 export class Hud {
   readonly top: HTMLElement;
@@ -87,7 +89,7 @@ export class Hud {
   update(): void {
     const { state } = this.host;
     const done = state.onTime + state.late + state.diverted;
-    const prog = `${svg("plane")}<b>${done}</b>/${state.flights.length}`;
+    const prog = state.endless ? `${svg("hold")}<b>${T.wave(state.wave + 1)}</b>` : `${svg("plane")}<b>${done}</b>/${state.flights.length}`;
     if (this.progress.dataset.v !== prog) {
       this.progress.dataset.v = prog;
       this.progress.innerHTML = prog;
@@ -146,34 +148,33 @@ export class Hud {
       let sub = "";
       let tm = "";
       let tone = "";
+      const tag = tagOf(f);
       if (f.st === "inbound") {
-        sub = f.retimed === "early" ? T.early : f.retimed === "late" ? T.delayed : f.quick ? T.quick : "";
+        sub = tag;
         tm = `${Math.max(0, Math.ceil((f.retimed ? f.arriveAt : f.eta) - state.t))}`;
         tone = "eta";
       } else {
         tm = left >= 0 ? `${Math.ceil(left)}` : `+${Math.ceil(-left)}`;
         tone = left < 0 ? "bad" : left < 12 ? "warn" : ready ? "good" : "";
-        if (f.st === "holding") sub = T.status.holding;
+        if (f.st === "holding") sub = f.special ? tag : T.status.holding;
         else if (ready) sub = T.status.ready;
-        else sub = T.gate(AIRPORTS[state.airport].gates[f.gate].label);
       }
-      const pips = f.st === "inbound" && !f.quick && !f.retimed ? f.jobs.filter((j) => j.type !== "pushback").map((j) => `<i class="pip ${j.type}"></i>`).join("") : "";
-      const jobPips =
-        f.st === "inbound"
-          ? pips
-          : f.jobs.map((j) => `<i class="pip ${j.type} ${j.st === "done" ? "done" : j.st === "todo" ? "" : "busy"}"></i>`).join("");
-      const sig = `${f.st}|${tm}|${tone}|${sub}|${jobPips}|${f.id === this.host.sel}|${f.retimed}`;
+      const pips = f.jobs
+        .filter((j) => !j.hidden && (f.st !== "inbound" || j.type !== "pushback"))
+        .map((j) => `<i class="pip ${j.st === "done" ? "done" : j.st === "todo" ? "" : "busy"}" style="--c:${JOB_COLOR[j.type]}"></i>`)
+        .join("");
+      const showSub = !!sub;
+      const sig = `${f.st}|${tm}|${tone}|${sub}|${pips}|${f.id === this.host.sel}|${f.size}`;
       if (sig !== c.sig) {
         c.sig = sig;
-        c.el.className = `card st-${f.st} ${tone} ${f.id === this.host.sel ? "sel" : ""} ${f.retimed && f.st === "inbound" ? "retimed" : ""}`;
+        c.el.className = `card st-${f.st} ${tone} ${f.id === this.host.sel ? "sel" : ""} ${f.retimed && f.st === "inbound" ? "retimed" : ""} ${f.special ? "special" : ""}`;
         c.tm.innerHTML = f.st === "inbound" ? `${svg("clock")}${tm}` : tm;
         c.sub.textContent = sub;
-        c.sub.style.display = sub && (f.st === "inbound" || f.st === "holding" || ready) ? "" : "none";
-        c.pips.innerHTML = jobPips;
-        c.pips.style.display = c.sub.style.display === "none" || f.st === "inbound" ? "" : "none";
-        if (f.st === "inbound" && sub) c.pips.style.display = "none";
+        c.sub.style.display = showSub ? "" : "none";
+        c.pips.innerHTML = `${f.size !== "S" ? `<em class="sz">${f.size}</em>` : ""}${pips}`;
+        c.pips.style.display = showSub ? "none" : "";
       }
-      if (f.st === "holding") c.bar.style.width = `${Math.max(0, 100 - ((state.t - f.holdSince) / state.patience) * 100)}%`;
+      if (f.st === "holding") c.bar.style.width = `${Math.max(0, 100 - ((state.t - f.holdSince) / f.patience) * 100)}%`;
     }
     const order = show.map((f) => f.id).join(",");
     if (order !== this.order) {
@@ -188,7 +189,7 @@ export class Hud {
     let sig = "none";
     if (f) {
       if (f.st === "holding") sig = `h${f.id}|${def.gates.map((g) => (canAssign(state, f, g.id) ? 1 : 0)).join("")}`;
-      else sig = `j${f.id}|${f.st}|${f.jobs.map((j) => `${j.st}${queuePlace(state, f.id, j.type)}`).join(",")}|${serviceDone(f)}`;
+      else sig = `j${f.id}|${f.st}|${f.jobs.map((j) => `${j.st}${j.phase}${j.hidden ? "h" : ""}${queuePlace(state, f.id, j.type)}${j.st === "todo" ? jobBlock(f, j.type) : ""}`).join(",")}`;
     }
     if (sig !== this.actSig) {
       this.actSig = sig;
@@ -205,41 +206,64 @@ export class Hud {
       }
     }
     for (const j of f.jobs) {
-      if (j.st !== "working") continue;
-      const fill = this.actions.querySelector<HTMLElement>(`[data-job="${j.type}"] .fill`);
-      if (fill) fill.style.transform = `scaleX(${Math.min(1, j.t / j.dur)})`;
+      if (j.st === "working") {
+        const fill = this.actions.querySelector<HTMLElement>(`[data-job="${j.type}"] .fill`);
+        if (fill) fill.style.transform = `scaleX(${Math.min(1, j.t / j.dur)})`;
+      } else if (j.type === "deice" && j.st === "done" && jobOf(f, "pushback")!.st === "todo") {
+        // Show how long the de-icing still holds.
+        const small = this.actions.querySelector<HTMLElement>('[data-job="deice"] small');
+        const txt = T.jobState.holds(Math.max(0, Math.ceil(HOLDOVER - (state.t - j.doneAt))));
+        if (small && small.textContent !== txt) small.textContent = txt;
+      }
     }
+  }
+
+  private jobText(state: State, f: Flight, j: Job): { small: string; off: boolean; rush: boolean; icon: IconName; go: boolean } {
+    const place = queuePlace(state, f.id, j.type);
+    const rush = j.st === "queued" && place > 1;
+    let small = "";
+    let off = true;
+    let go = false;
+    if (j.st === "todo") {
+      const block = jobBlock(f, j.type);
+      off = !!block;
+      if (block === "notready") small = T.jobState.locked;
+      else if (block === "afterCabin") small = T.jobState.afterCabin;
+      else if (block === "notParked" || block === "gettingOff") small = T.jobState.notParked;
+      else small = j.type === "pax" ? T.jobState.board : T.jobState.todo;
+      go = !block && (j.type === "pushback" || j.type === "pax") && f.st === "atGate";
+    } else if (j.st === "queued") {
+      small = rush ? T.jobState.rush : T.jobState.queued(1);
+      off = !rush;
+    } else if (j.st === "working") {
+      if (j.type === "pushback" && j.t >= j.dur) small = T.jobState.lane;
+      else if (j.type === "pax") small = j.phase === 0 ? T.jobState.gettingOff : T.jobState.boarding;
+      else small = T.jobState.working;
+    } else small = T.jobState[j.st as "enroute" | "ready" | "done"];
+    return { small, off, rush, icon: j.st === "done" ? "check" : rush ? "bolt" : (j.type as IconName), go };
   }
 
   private actionsHtml(state: State, f: Flight): string {
     const def = AIRPORTS[state.airport];
     const a = AIRLINES[f.airline];
-    const head = `<div class="selinfo"><i class="dot" style="background:${a.color}"></i><b>${f.call}</b><span class="who">${a.name}</span><em class="when"></em></div>`;
+    const tag = tagOf(f);
+    const head = `<div class="selinfo"><i class="dot" style="background:${a.color}"></i><b>${f.call}</b><span class="who">${tag || a.name}</span><em class="when"></em></div>`;
     if (f.st === "holding") {
       const gates = def.gates
         .filter((g) => state.gates[g.id].open)
         .map((g) => {
           const ok = canAssign(state, f, g.id);
-          return `<button class="act gate" data-gate="${g.id}" ${ok ? "" : "disabled"}><b>${g.label}</b><small>${T.gate(g.label)}</small></button>`;
+          const small = !fits(f.size, g.size) ? T.gateFits[g.size] : g.airline === f.airline ? T.homeFloat : def.gates.some((x) => x.size !== "S") ? T.gateFits[g.size] : T.gate(g.label);
+          return `<button class="act gate ${g.airline === f.airline && ok ? "home" : ""}" data-gate="${g.id}" ${ok ? "" : "disabled"}><b>${g.label}</b><small>${small}</small></button>`;
         })
         .join("");
-      return `${head}<div class="acts" data-kind="gates">${gates}</div>`;
+      return `${head}<div class="acts gates" data-kind="gates">${gates}</div>`;
     }
-    const ready = serviceDone(f);
     const jobs = f.jobs
+      .filter((j) => !j.hidden)
       .map((j) => {
-        const place = queuePlace(state, f.id, j.type);
-        const blocked = j.st === "todo" ? jobBlock(f, j.type) : "";
-        let small = "";
-        if (j.st === "todo") small = blocked === "notready" ? T.jobState.locked : T.jobState.todo;
-        else if (j.st === "queued") small = place > 1 ? `${T.jobState.queued(place)}` : T.jobState.queued(1);
-        else if (j.st === "working" && j.type === "pushback" && j.t >= j.dur) small = T.jobState.lane;
-        else small = T.jobState[j.st as "enroute" | "ready" | "working" | "done"];
-        const rush = j.st === "queued" && place > 1;
-        const off = (j.st === "todo" && blocked) || (j.st !== "todo" && !rush);
-        const pulse = j.type === "pushback" && j.st === "todo" && ready && f.st === "atGate";
-        const icon = j.st === "done" ? "check" : rush ? "bolt" : (j.type as IconName);
-        return `<button class="act job st-${j.st} ${rush ? "rush" : ""} ${pulse ? "go" : ""}" data-job="${j.type}" style="--c:${JOB_COLOR[j.type]}" ${off ? "disabled" : ""}><span class="fill"></span>${svg(icon)}<b>${T.job[j.type]}</b><small>${rush ? T.jobState.rush : small}</small></button>`;
+        const t = this.jobText(state, f, j);
+        return `<button class="act job st-${j.st} ${t.rush ? "rush" : ""} ${t.go ? "go" : ""}" data-job="${j.type}" style="--c:${JOB_COLOR[j.type]}" ${t.off ? "disabled" : ""}><span class="fill"></span>${svg(t.icon)}<b>${T.job[j.type]}</b><small>${t.small}</small></button>`;
       })
       .join("");
     return `${head}<div class="acts" data-kind="jobs">${jobs}</div>`;

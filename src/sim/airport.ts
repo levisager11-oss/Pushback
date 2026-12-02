@@ -375,8 +375,8 @@ function scatter(theme: Theme, W: number, H: number, laneY: number, ry: number, 
     const cols = ["#c9dc8f", "#e3d98a", "#9fcf86", "#d7c979", "#b5d68c"];
     for (let i = 0; i < 16; i++) {
       const x = -380 + rnd() * (W + 760);
-      const y = -260 + rnd() * (H + 520);
-      if (core(x, y, 150)) continue;
+      const y = theme === "coast" ? -260 + rnd() * 330 : -260 + rnd() * (H + 520);
+      if (core(x, y, 240)) continue;
       out.push({ k: "field", x, y, w: 120 + rnd() * 160, h: 80 + rnd() * 110, a: (rnd() - 0.5) * 0.5, c: cols[Math.floor(rnd() * cols.length)] });
     }
   }
@@ -404,7 +404,7 @@ function scatter(theme: Theme, W: number, H: number, laneY: number, ry: number, 
     const x = -380 + rnd() * (W + 760);
     const y = -260 + rnd() * (H + 520);
     const r = 9 + rnd() * 6;
-    if (core(x, y, 16) && !infield(x, y)) continue;
+    if ((core(x, y, 16) && !infield(x, y)) || (theme === "coast" && y > ry + 50)) continue;
     out.push({ k: kind, x, y, r });
   }
   return out;

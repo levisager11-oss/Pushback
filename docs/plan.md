@@ -38,10 +38,13 @@ Decisions from the planning questions (2 December 2026). The working title was T
 - 20 to 30 achievements, and stats moments.
 - The developer adds the game from GitHub; `toki.json` describes it.
 
-## Order of work
+## Where it stands
 
-1. Island strip with the full core loop (done).
-2. Upgrades and shop, then airports 2 to 6.
-3. Endless shift and free play.
-4. ElevenLabs sound and the settings page.
-5. Toki lists, achievements, cover and screenshots; a full quality pass; then it goes live.
+Everything above is built: six airports with 40 shifts, endless shift, free play, upgrades, logbook, settings, sound, and the Toki lists, badges and stats moments. Things that were simplified on the way:
+
+- Passengers walk: there is no bus. Jet bridges are an upgrade that speeds up getting off and boarding.
+- Airline wishes are two rules: Aldera pays double, and a plane at its airline's own gate earns a quarter more. Kiteline's turnarounds are a few seconds shorter.
+- "Two planes want the same gate" shows up through home gates and plane sizes, not as a separate event.
+- The endless shift on the main list is always played at Sola Cay with a standard kit; "your airport" can be any unlocked airport.
+- Music changes between a calm and a busy track instead of adding layers.
+- Radio lines are spoken without flight numbers; the subtitle names the flight.
