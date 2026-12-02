@@ -24,6 +24,10 @@ npm run dev
 - `src/strings.ts`: every text players see.
 - `toki.json`: how the game appears on Toki (high-score lists, badges, pictures). It is written by `scripts/toki-json.ts` from the game's own lists: run `npx vite-node scripts/toki-json.ts` after changing badges or airports. `tests/toki.test.ts` fails if the two drift apart.
 
+## Publishing
+
+The game is on Toki from this repository. `.github/workflows/toki.yml` (added by Toki) runs on every push to the `claude/upbeat-fermat-gla1a3` branch: it installs the packages, runs `npm run build` and uploads `dist/` to Toki. It needs no key. It can also be started by hand on GitHub under Actions, Toki, Run workflow. Raise `version` in `scripts/toki-json.ts` and add `notes` there when players should get an update note.
+
 ## Balance
 
 `npm test` plays every shift with a quick, a slow and an idle test player and prints how each does. To retune turnaround times after changing layouts or job lengths:
