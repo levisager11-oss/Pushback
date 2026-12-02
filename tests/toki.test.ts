@@ -24,6 +24,14 @@ describe("what Toki is told about the game", () => {
   });
 });
 
+describe("pictures", () => {
+  it("has a cover and no more screenshots than Toki takes", () => {
+    expect(toki.cover_image).toBeTruthy();
+    expect(toki.screenshots.length).toBeGreaterThan(0);
+    expect(toki.screenshots.length).toBeLessThanOrEqual(4);
+  });
+});
+
 describe("texts", () => {
   it("every shift has a briefing and every airport a description", () => {
     for (const s of SHIFTS) expect(T.brief[s.id], s.id).toBeTruthy();
