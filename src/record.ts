@@ -24,7 +24,6 @@ const SCENES: SceneDef[] = [
   { id: 1, name: "hub", about: "A big international hub at rush hour: wide-body planes at every gate, vehicles of every kind driving everywhere, planes circling above and queuing for the runway." },
   { id: 2, name: "turnaround", about: "A close-up of one plane being turned around: it taxis in, the fuel truck, baggage cart, catering and cleaning crews arrive, the timer under its tail counts down, then the tug pushes it back on time." },
   { id: 3, name: "winter", about: "Norrvik, a cold-weather airport where planes also need cleaning and de-icing: crews and trucks of every kind work along the long apron while planes queue for the runway." },
-  { id: 4, name: "night", about: "A night shift at a cargo port: loaders, fuel trucks and mechanics work in the dark under the airport lights, with private jets and rescue flights squeezed in." },
 ];
 
 interface Setup {
@@ -50,7 +49,6 @@ const SETUP: Setup[] = [
   { airport: "coast", kit: 5, react: 0.5, warm: 60, wave: 3, hold: 6, camera: "close", zoom: 1.3, depot2: true },
   { airport: "city", kit: 5, react: 0.45, warm: 15, wave: 1, hold: 6, camera: "follow" },
   { airport: "winter", kit: 5, react: 1.0, warm: 40, wave: 2, hold: 6, camera: "close", zoom: 1.5 },
-  { airport: "night", kit: 5, react: 0.5, warm: 50, wave: 2, hold: 6, camera: "close", zoom: 1.8 },
 ];
 
 interface Moment {
@@ -87,6 +85,9 @@ const moment = (kind: string, text: string) => {
   if (live) rec.moments.push({ t: +((performance.now() - readyAt) / 1000).toFixed(2), kind, text });
 };
 
+/** The plane that has just parked when the picture starts: the close-up begins on it. */
+let startFocus = -1;
+
 /** Start the shift as if it was already under way: the player has been working for a while. */
 function build(): State {
   const list = shiftsOf(setup.airport);
@@ -104,7 +105,13 @@ function build(): State {
     ev.length = 0;
     if (waveDone(state)) nextRound(state);
     // The close-up starts as a plane parks, so its whole turnaround is on camera.
-    if (setup.camera === "follow" && i * STEP > setup.warm && state.flights.some((f) => f.st === "atGate" && state.t - f.atGateAt < 0.5 && f.jobs.filter((j) => j.st === "todo").length >= 3)) break;
+    if (setup.camera === "follow" && i * STEP > setup.warm) {
+      const parked = state.flights.find((f) => f.st === "atGate" && state.t - f.atGateAt < 0.5 && f.jobs.filter((j) => j.type !== "pushback" && j.st !== "done").length >= 2);
+      if (parked) {
+        startFocus = parked.id;
+        break;
+      }
+    }
   }
   return state;
 }
@@ -146,7 +153,9 @@ export function start(stage: HTMLElement): void {
   const def = AIRPORTS[setup.airport];
 
   // What the camera looks at in the close-up scene, and where it is now.
-  let focus = -1;
+  let focus = startFocus;
+  /** The camera eases from where it was to the next plane over 1.5 seconds. */
+  let move: { x: number; y: number; z: number; at: number } | null = null;
   const seen = new Map<number, { st: Flight["st"]; result: Flight["result"] }>();
   for (const f of state.flights) seen.set(f.id, { st: f.st, result: f.result });
   let wave = state.wave;
@@ -165,10 +174,13 @@ export function start(stage: HTMLElement): void {
     const todo = (f: Flight) => f.jobs.filter((j) => j.st === "todo" || j.st === "queued").length;
     cand.sort((a, b) => todo(b) + (b.st === "atGate" ? 0.5 : 0) - (todo(a) + (a.st === "atGate" ? 0.5 : 0)) || a.id - b.id);
     const next = cand[0];
-    if (next && next.id !== focus && todo(next) > 0) focus = next.id;
+    if (next && next.id !== focus && todo(next) > 0) {
+      focus = next.id;
+      move = { x: scene.cam.x, y: scene.cam.y, z: scene.cam.z, at: time };
+    }
   }
 
-  function aim(dt: number): void {
+  function aim(): void {
     if (setup.camera === "fit") {
       if (!flipped) scene.fit();
       return;
@@ -204,10 +216,12 @@ export function start(stage: HTMLElement): void {
     const ty = pose ? pose.y : rest.y;
     // Close enough to read the dots under the tail and see the trucks around the plane.
     const tz = pose ? (f.size === "L" ? 1.9 : f.size === "M" ? 2.2 : 2.6) * Math.min(1, scene.w / 540) * (scene.turned ? scene.h / 960 * 0.9 + 0.1 : 1) : scene.fitZ * 1.2;
-    const k = Math.min(1, dt * 2.6);
-    scene.cam.x = lerp(scene.cam.x, tx, k);
-    scene.cam.y = lerp(scene.cam.y, ty, k);
-    scene.cam.z = lerp(scene.cam.z, tz, Math.min(1, dt * 1.6));
+    const e = move ? Math.min(1, (time - move.at) / 1.5) : 1;
+    const w = e * e * (3 - 2 * e);
+    if (move && e >= 1) move = null;
+    scene.cam.x = move ? lerp(move.x, tx, w) : tx;
+    scene.cam.y = move ? lerp(move.y, ty, w) : ty;
+    scene.cam.z = move ? lerp(move.z, tz, w) : tz;
   }
 
   function watch(): void {
@@ -258,7 +272,7 @@ export function start(stage: HTMLElement): void {
     const dt = Math.min(0.2, Math.max(0, (now - last) / 1000));
     last = now;
     time += dt;
-    aim(dt);
+    aim();
     game.frame(dt);
     if (!state.over && waveDone(state)) nextRound(state);
     watch();
