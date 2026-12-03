@@ -51,7 +51,8 @@ export class Game implements HudHost {
   private frozen = false;
   private time = 0;
   private acc = 0;
-  private bot: Bot | null;
+  /** The automatic player (the demo behind the menus, and recording mode). */
+  bot: Bot | null;
   private coach: Coach | null = null;
   private banner: HTMLElement;
   private fitBtn: HTMLElement;

@@ -391,4 +391,7 @@ function loop(now: number): void {
 }
 requestAnimationFrame(loop);
 
-title();
+// Recording mode (?record=1): a scene that plays by itself, for promo videos. Its code is only
+// loaded with that parameter, so normal players never get it.
+if (new URLSearchParams(location.search).has("record")) void import("./record").then((m) => m.start(stage));
+else title();
