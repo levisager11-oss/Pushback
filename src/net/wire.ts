@@ -31,8 +31,12 @@ async function through(bytes: Uint8Array, t: TransformStream<Uint8Array, Uint8Ar
 /** A packed value: { z } (compressed) or { j } (plain JSON text). */
 export type Packed = { z: string } | { j: string };
 
-export async function pack(value: unknown, zip: boolean): Promise<Packed> {
-  const text = JSON.stringify(value, round);
+/** The value as text, taken now (packing it afterwards can wait). */
+export const serialize = (value: unknown) => JSON.stringify(value, round);
+
+export const pack = (value: unknown, zip: boolean): Promise<Packed> => packText(serialize(value), zip);
+
+export async function packText(text: string, zip: boolean): Promise<Packed> {
   if (!zip || !C) return { j: text };
   try {
     return { z: toB64(await through(new TextEncoder().encode(text), new C("deflate-raw"))) };

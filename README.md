@@ -40,7 +40,7 @@ The room server is deployed at `wss://pushback-rooms.levisager.workers.dev` (set
 cd server && npm install && npx wrangler deploy
 ```
 
-To try co-op locally, open two browser windows. `?room=CODE` joins a room, `?speed=4` runs the clock faster and `?bot=1` lets a test player run the host's side.
+To try co-op locally, open two browser windows. `?room=CODE` joins a room, `?speed=4` runs the clock faster and, on the dev server, `?bot=1` lets a test player run the host's side.
 
 ## Balance
 
