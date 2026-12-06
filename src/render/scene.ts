@@ -4,6 +4,13 @@ import { PLANE, type AirportDef, type Theme } from "../sim/airport";
 import { angDiff, clamp, lerp, spline, type Pt } from "../sim/geom";
 import { AIRLINES, VEH, canAssign, flightPose, prereqOk, serviceDone, type Pose } from "../sim/sim";
 import type { Flight, JobType, State, Vehicle } from "../sim/types";
+
+/** A teammate's pick in co-op. */
+export interface Mark {
+  id: number;
+  color: string;
+  initial: string;
+}
 import { JOB_COLOR, drawIcon, type IconName } from "./icons";
 import { drawPlane, drawPlaneShadow, drawVehicle } from "./sprites";
 
@@ -80,6 +87,8 @@ export class Scene {
   private vAng = new Map<number, number>();
   private landPath: Path2D | null = null;
   private grassPath: Path2D | null = null;
+  /** Co-op: planes and trucks that jumped when the host's state came in, eased back over a moment. */
+  private nudges = new Map<string, { dx: number; dy: number; at: number }>();
 
   constructor(canvas: HTMLCanvasElement, def: AirportDef) {
     this.canvas = canvas;
@@ -243,6 +252,41 @@ export class Scene {
     return flightPose(this.def, f);
   }
 
+  /** Remember how far things move when a new state replaces the old one, to ease them across. */
+  nudgeFrom(prev: State, next: State, time: number): void {
+    if (prev.airport !== next.airport) return;
+    for (const v of next.vehicles) {
+      const o = prev.vehicles[v.id];
+      if (!o) continue;
+      const dx = o.x - v.x;
+      const dy = o.y - v.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 0.5 && d < 180) this.nudges.set(`v${v.id}`, { dx, dy, at: time });
+    }
+    for (const f of next.flights) {
+      const o = prev.flights[f.id];
+      if (!o || o.st === "holding" || f.st === "holding") continue;
+      const a = this.poseOf(prev, o, time);
+      const b = this.poseOf(next, f, time);
+      if (!a || !b || (a.alt > 0) !== (b.alt > 0)) continue;
+      const dx = a.x - b.x;
+      const dy = a.y - b.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 0.5 && d < 240) this.nudges.set(`f${f.id}`, { dx, dy, at: time });
+    }
+  }
+
+  private nudge(key: string, time: number): { x: number; y: number } {
+    const n = this.nudges.get(key);
+    if (!n) return { x: 0, y: 0 };
+    const k = 1 - (time - n.at) / 0.4;
+    if (k <= 0) {
+      this.nudges.delete(key);
+      return { x: 0, y: 0 };
+    }
+    return { x: n.dx * k * k, y: n.dy * k * k };
+  }
+
   /** Markers at the edge of the screen for planes that are out of view. */
   private edgeMarks(state: State): { id: number; x: number; y: number; a: number; left: number; ready: boolean }[] {
     const out: { id: number; x: number; y: number; a: number; left: number; ready: boolean }[] = [];
@@ -316,7 +360,7 @@ export class Scene {
 
   // -------------------------------------------------------------------------------------------
 
-  draw(state: State, sel: number, time: number, dt: number, paused: boolean, frameDt = dt): void {
+  draw(state: State, sel: number, time: number, dt: number, paused: boolean, frameDt = dt, marks: Mark[] = []): void {
     const ctx = this.ctx;
     const def = this.def;
     if (this.target) {
@@ -350,7 +394,9 @@ export class Scene {
     const poses = new Map<number, Pose>();
     for (const f of state.flights) {
       const p = this.poseOf(state, f, time);
-      if (p) poses.set(f.id, p);
+      if (!p) continue;
+      const n = this.nudges.size ? this.nudge(`f${f.id}`, time) : null;
+      poses.set(f.id, n && (n.x || n.y) ? { ...p, x: p.x + n.x, y: p.y + n.y } : p);
     }
 
     // Rings painted on the ground under parked planes: how much time is left.
@@ -420,7 +466,8 @@ export class Scene {
       const moving = v.st === "toJob" || v.st === "toDepot";
       // Keep right, so trucks going opposite ways don't drive through each other.
       const off = moving ? 7 : 0;
-      drawVehicle(ctx, v.type, v.x - Math.sin(a) * off, v.y + Math.cos(a) * off, a, vScale, v.st === "working" || v.st === "pushing", time);
+      const n = this.nudges.size ? this.nudge(`v${v.id}`, time) : { x: 0, y: 0 };
+      drawVehicle(ctx, v.type, v.x + n.x - Math.sin(a) * off, v.y + n.y + Math.cos(a) * off, a, vScale, v.st === "working" || v.st === "pushing", time);
       if (v.st === "refill") {
         const k = clamp(v.t / VEH[v.type].refill, 0, 1);
         ctx.strokeStyle = "rgba(255,255,255,.9)";
@@ -446,6 +493,7 @@ export class Scene {
     ctx.restore();
 
     this.drawHold(ctx, state, sel, time);
+    if (marks.length) this.drawMarks(ctx, state, poses, marks, time);
     this.drawBadges(ctx, state, time);
     this.drawEdge(ctx, state, time);
     this.drawFloaters(ctx, dt);
@@ -519,7 +567,7 @@ export class Scene {
       ctx.fill(grass);
     } else if (def.theme === "coast") {
       // The sea lies beyond the runway.
-      const y = rw.y + 80;
+      const y = (def.depRunway ?? rw).y + 80;
       ctx.fillStyle = "#f3e6c2";
       ctx.fillRect(-900, y - 14, def.world.w + 1800, 900);
       ctx.fillStyle = "#63bfd3";
@@ -589,15 +637,29 @@ export class Scene {
       }
     }
 
-    // Runway.
-    ctx.fillStyle = look.shoulder;
-    ctx.beginPath();
-    ctx.roundRect(rw.x1 - 14, rw.y - rw.w / 2 - 9, rw.x2 - rw.x1 + 28, rw.w + 18, 16);
-    ctx.fill();
-    ctx.fillStyle = look.runway;
-    ctx.beginPath();
-    ctx.roundRect(rw.x1, rw.y - rw.w / 2, rw.x2 - rw.x1, rw.w, 8);
-    ctx.fill();
+    // Runway (and the take-off runway of co-op airports, with the taxiway across to it).
+    const dep = def.depRunway;
+    for (const r of dep ? [rw, dep] : [rw]) {
+      ctx.fillStyle = look.shoulder;
+      ctx.beginPath();
+      ctx.roundRect(r.x1 - 14, r.y - r.w / 2 - 9, r.x2 - r.x1 + 28, r.w + 18, 16);
+      ctx.fill();
+    }
+    if (dep) {
+      ctx.strokeStyle = look.taxi;
+      ctx.lineWidth = 50;
+      ctx.lineCap = "butt";
+      ctx.beginPath();
+      ctx.moveTo(def.entryX, rw.y);
+      ctx.lineTo(def.entryX, dep.y - dep.w / 2 + 2);
+      ctx.stroke();
+    }
+    for (const r of dep ? [rw, dep] : [rw]) {
+      ctx.fillStyle = look.runway;
+      ctx.beginPath();
+      ctx.roundRect(r.x1, r.y - r.w / 2, r.x2 - r.x1, r.w, 8);
+      ctx.fill();
+    }
 
     // Taxiways and apron.
     ctx.strokeStyle = look.taxi;
@@ -628,18 +690,20 @@ export class Scene {
     ctx.fill();
 
     // Runway markings.
-    ctx.fillStyle = "rgba(255,255,255,.9)";
-    for (const [x, dir] of [[rw.x1 + 12, 1], [rw.x2 - 12, -1]] as const)
-      for (let i = 0; i < 5; i++) ctx.fillRect(x + (dir > 0 ? 0 : -26), rw.y - 25 + i * 11.500, 26, 5);
-    ctx.setLineDash([34, 26]);
-    ctx.strokeStyle = "rgba(255,255,255,.85)";
-    ctx.lineWidth = 3;
-    ctx.lineCap = "butt";
-    ctx.beginPath();
-    ctx.moveTo(rw.x1 + 70, rw.y);
-    ctx.lineTo(rw.x2 - 70, rw.y);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    for (const r of dep ? [rw, dep] : [rw]) {
+      ctx.fillStyle = "rgba(255,255,255,.9)";
+      for (const [x, dir] of [[r.x1 + 12, 1], [r.x2 - 12, -1]] as const)
+        for (let i = 0; i < 5; i++) ctx.fillRect(x + (dir > 0 ? 0 : -26), r.y - 25 + i * 11.500, 26, 5);
+      ctx.setLineDash([34, 26]);
+      ctx.strokeStyle = "rgba(255,255,255,.85)";
+      ctx.lineWidth = 3;
+      ctx.lineCap = "butt";
+      ctx.beginPath();
+      ctx.moveTo(r.x1 + 70, r.y);
+      ctx.lineTo(r.x2 - 70, r.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
 
     // Yellow taxi lines.
     ctx.strokeStyle = C.yellow;
@@ -651,6 +715,10 @@ export class Scene {
     ctx.lineTo(def.entryX + 26, def.laneY);
     ctx.quadraticCurveTo(def.entryX, def.laneY, def.entryX, def.laneY + 26);
     ctx.lineTo(def.entryX, rw.y - rw.w / 2);
+    if (dep) {
+      ctx.moveTo(def.entryX, rw.y + rw.w / 2);
+      ctx.lineTo(def.entryX, dep.y - dep.w / 2);
+    }
     ctx.stroke();
     // Hold-short bars.
     ctx.lineWidth = 4;
@@ -658,6 +726,12 @@ export class Scene {
       ctx.beginPath();
       ctx.moveTo(x - 22, rw.y - rw.w / 2 - 22);
       ctx.lineTo(x + 22, rw.y - rw.w / 2 - 22);
+      ctx.stroke();
+    }
+    if (dep) {
+      ctx.beginPath();
+      ctx.moveTo(def.entryX - 22, dep.y - dep.w / 2 - 22);
+      ctx.lineTo(def.entryX + 22, dep.y - dep.w / 2 - 22);
       ctx.stroke();
     }
 
@@ -929,7 +1003,7 @@ export class Scene {
     // Runway and taxiway lights.
     ctx.fillStyle = "#fff6d8";
     for (let x = rw.x1 + 20; x < rw.x2; x += 70) {
-      for (const y of [rw.y - rw.w / 2 - 4, rw.y + rw.w / 2 + 4]) {
+      for (const y of def.depRunway ? [rw.y - rw.w / 2 - 4, rw.y + rw.w / 2 + 4, def.depRunway.y - rw.w / 2 - 4, def.depRunway.y + rw.w / 2 + 4] : [rw.y - rw.w / 2 - 4, rw.y + rw.w / 2 + 4]) {
         ctx.beginPath();
         ctx.arc(x, y, 3.200, 0, Math.PI * 2);
         ctx.fill();
@@ -975,6 +1049,46 @@ export class Scene {
   }
 
   /** The holding pattern: an oval track with the waiting planes going round it. */
+  /** Co-op: a ring in each teammate's colour round the plane they have picked, with their initial. */
+  private drawMarks(ctx: CanvasRenderingContext2D, state: State, poses: Map<number, Pose>, marks: Mark[], time: number): void {
+    const count = new Map<number, number>();
+    for (const m of marks) {
+      const f = state.flights[m.id];
+      if (!f) continue;
+      const p = f.st === "holding" || f.st === "cleared" ? this.holdPose(state, f, time) : poses.get(f.id);
+      if (!p) continue;
+      const s = this.toScreen(p);
+      const k = count.get(m.id) ?? 0;
+      count.set(m.id, k + 1);
+      const r = Math.max(20, (PLANE[f.size].len / 2 + 20) * this.cam.z) + k * 6;
+      ctx.save();
+      ctx.strokeStyle = m.color;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([7, 6]);
+      ctx.lineDashOffset = time * 18;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const a = -Math.PI / 4 + k * 0.7;
+      const bx = s.x + Math.cos(a) * r;
+      const by = s.y + Math.sin(a) * r;
+      ctx.fillStyle = m.color;
+      ctx.beginPath();
+      ctx.arc(bx, by, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = "#fff";
+      ctx.font = "800 11px ui-rounded, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(m.initial, bx, by + 0.5);
+      ctx.restore();
+    }
+  }
+
   private drawHold(ctx: CanvasRenderingContext2D, state: State, sel: number, time: number): void {
     const h = this.def.hold;
     const z = this.cam.z;

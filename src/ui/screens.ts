@@ -65,7 +65,7 @@ export function titleScreen(save: Save, hasShift: boolean, go: { play: () => voi
 
 export function hubScreen(
   save: Save,
-  go: { back: () => void; airport: (id: string) => void; endless: () => void; free: () => void; shop: () => void; logbook: () => void; settings: () => void },
+  go: { back: () => void; airport: (id: string) => void; endless: () => void; free: () => void; coop: () => void; shop: () => void; logbook: () => void; settings: () => void },
 ): HTMLElement {
   const total = SHIFTS.reduce((a, s) => a + (save.stars[s.id] ?? 0), 0);
   const rows = AIRPORT_LIST.map((a, i) => {
@@ -91,12 +91,14 @@ export function hubScreen(
         <div class="modes">
           <button class="mode" data-a="endless" ${endlessOpen(save) ? "" : "disabled"}>${svg("hold")}<b>${T.hub.endless}</b><small>${endlessOpen(save) ? T.hub.endlessSub : T.hub.needIsland}</small></button>
           <button class="mode" data-a="free" ${endlessOpen(save) ? "" : "disabled"}>${svg("play")}<b>${T.hub.free}</b><small>${endlessOpen(save) ? T.hub.freeSub : T.hub.needIsland}</small></button>
+          <button class="mode wide" data-a="coop">${svg("team")}<b>${T.hub.coop}</b><small>${T.coop.hubSub}</small></button>
         </div>
       </div>
     </div>`);
   on(el, '[data-a="back"]', go.back);
   on(el, '[data-a="endless"]', go.endless);
   on(el, '[data-a="free"]', go.free);
+  on(el, '[data-a="coop"]', go.coop);
   on(el, '[data-a="shop"]', go.shop);
   on(el, '[data-a="logbook"]', go.logbook);
   on(el, '[data-a="settings"]', go.settings);

@@ -15,6 +15,8 @@ export interface HudHost {
   job(type: JobType): void;
   togglePause(): void;
   openMenu(): void;
+  /** Co-op: the planes teammates have picked. */
+  marks?: { id: number; color: string }[];
 }
 
 const el = (tag: string, cls = "", html = ""): HTMLElement => {
@@ -32,6 +34,7 @@ interface Card {
   sub: HTMLElement;
   pips: HTMLElement;
   bar: HTMLElement;
+  who: HTMLElement;
   sig: string;
 }
 
@@ -139,8 +142,8 @@ export class Hud {
         const a = AIRLINES[f.airline];
         const e = el("button", "card");
         e.dataset.id = String(f.id);
-        e.innerHTML = `<i class="stripe" style="background:${a.color}"></i><b class="call">${f.call}</b><span class="tm"></span><span class="sub"></span><span class="pips"></span><span class="bar"><i></i></span>`;
-        c = { el: e, tm: e.querySelector(".tm")!, sub: e.querySelector(".sub")!, pips: e.querySelector(".pips")!, bar: e.querySelector(".bar i")!, sig: "" };
+        e.innerHTML = `<i class="stripe" style="background:${a.color}"></i><b class="call">${f.call}</b><span class="tm"></span><span class="sub"></span><span class="pips"></span><span class="bar"><i></i></span><span class="who"></span>`;
+        c = { el: e, tm: e.querySelector(".tm")!, sub: e.querySelector(".sub")!, pips: e.querySelector(".pips")!, bar: e.querySelector(".bar i")!, who: e.querySelector(".who")!, sig: "" };
         this.cards.set(f.id, c);
       }
       const left = f.std - state.t;
@@ -164,7 +167,8 @@ export class Hud {
         .map((j) => `<i class="pip ${j.st === "done" ? "done" : j.st === "todo" ? "" : "busy"}" style="--c:${JOB_COLOR[j.type]}"></i>`)
         .join("");
       const showSub = !!sub;
-      const sig = `${f.st}|${tm}|${tone}|${sub}|${pips}|${f.id === this.host.sel}|${f.size}`;
+      const who = (this.host.marks ?? []).filter((m) => m.id === f.id).map((m) => `<i style="background:${m.color}"></i>`).join("");
+      const sig = `${f.st}|${tm}|${tone}|${sub}|${pips}|${f.id === this.host.sel}|${f.size}|${who}`;
       if (sig !== c.sig) {
         c.sig = sig;
         c.el.className = `card st-${f.st} ${tone} ${f.id === this.host.sel ? "sel" : ""} ${f.retimed && f.st === "inbound" ? "retimed" : ""} ${f.special ? "special" : ""}`;
@@ -173,6 +177,7 @@ export class Hud {
         c.sub.style.display = showSub ? "" : "none";
         c.pips.innerHTML = `${f.size !== "S" ? `<em class="sz">${f.size}</em>` : ""}${pips}`;
         c.pips.style.display = showSub ? "none" : "";
+        c.who.innerHTML = who;
       }
       if (f.st === "holding") c.bar.style.width = `${Math.max(0, 100 - ((state.t - f.holdSince) / f.patience) * 100)}%`;
     }

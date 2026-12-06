@@ -148,3 +148,36 @@ export function coopShiftDef(c: CoopShift, players: number): ShiftDef {
   shift.bonus = c.bonus.k === "streak" ? { k: "streak", n: Math.round(n * 0.55) } : c.bonus;
   return shift;
 }
+
+// ----- What a room plays ----------------------------------------------------------------------
+
+export type CoopMode = "endless" | "shift" | "free";
+
+/** What the host has picked in the room. */
+export interface Pick {
+  mode: CoopMode;
+  /** "hub" or a campaign airport id. */
+  airport: string;
+  /** A co-op shift id, for mode "shift". */
+  shift: string;
+  free: CoopFree;
+}
+
+/** A shift as the host started it: everyone builds the same ShiftDef from it. */
+export interface Setup extends Pick {
+  players: number;
+  seed: number;
+  /** Counts the shifts played in this room, so messages about an older one are ignored. */
+  run: number;
+}
+
+export const defaultPick = (): Pick => ({ mode: "endless", airport: HUB, shift: `coop-${HUB}-1`, free: { airport: HUB, traffic: "normal", waves: 3, canLose: true } });
+
+export function shiftFor(s: Setup): ShiftDef {
+  if (s.mode === "shift" && COOP_BY_ID[s.shift]) return coopShiftDef(COOP_BY_ID[s.shift], s.players);
+  if (s.mode === "free") return coopFreeShift({ ...s.free, airport: s.airport }, s.players, s.seed);
+  return coopEndlessShift(s.airport, s.players, s.seed);
+}
+
+/** The game mode a co-op shift runs as. */
+export const gameMode = (s: Pick) => (s.mode === "endless" ? "endless" : s.mode === "free" ? "free" : "campaign") as "endless" | "free" | "campaign";
