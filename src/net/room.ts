@@ -64,6 +64,8 @@ export class Room {
   private pingTimer = 0;
   private retryTimer = 0;
   private everJoined = false;
+  /** When anything last came from the server: a connection that says nothing for long is dead. */
+  private lastRecv = 0;
   ev: RoomEvents | null = null;
 
   get isHost(): boolean {
@@ -114,6 +116,8 @@ export class Room {
     }
     this.ws = ws;
     ws.onmessage = (e) => {
+      if (this.ws !== ws) return;
+      this.lastRecv = performance.now();
       let m: { t: string; [k: string]: unknown };
       try {
         m = JSON.parse(String(e.data));
@@ -148,34 +152,66 @@ export class Room {
     };
     ws.onclose = (e) => {
       if (this.ws !== ws) return;
-      this.ws = null;
-      clearInterval(this.pingTimer);
       const why = CLOSE[e.code];
       if (first) {
+        this.ws = null;
+        clearInterval(this.pingTimer);
         first(why ?? "offline");
         return;
       }
-      if (this.left) return;
-      if (why === "replaced" || why === "noroom" || why === "full" || why === "bad") {
-        this.left = true;
-        this.ev?.closed(why);
-        return;
-      }
-      // Dropped: try again for about half a minute.
-      this.tries++;
-      if (this.tries > 10) {
-        this.left = true;
-        this.ev?.closed("offline");
-        return;
-      }
-      this.ev?.reconnecting(true);
-      this.retryTimer = window.setTimeout(() => this.connect(false), Math.min(4000, 400 * this.tries));
+      this.dropped(ws, why);
     };
+  }
+
+  /** The connection is gone (closed, or silent for too long): try again, unless the room is gone. */
+  private dropped(ws: WebSocket, why?: RoomError): void {
+    if (this.ws !== ws) return;
+    this.ws = null;
+    clearInterval(this.pingTimer);
+    try {
+      ws.close();
+    } catch {
+      // Already closed.
+    }
+    if (this.left) return;
+    if (why === "replaced" || why === "noroom" || why === "full" || why === "bad") {
+      this.left = true;
+      this.ev?.closed(why);
+      return;
+    }
+    // Dropped: try again for about half a minute.
+    this.tries++;
+    if (this.tries > 10) {
+      this.left = true;
+      this.ev?.closed("offline");
+      return;
+    }
+    this.ev?.reconnecting(true);
+    clearTimeout(this.retryTimer);
+    this.retryTimer = window.setTimeout(() => this.connect(false), Math.min(4000, 400 * this.tries));
   }
 
   private startPing(): void {
     clearInterval(this.pingTimer);
-    this.pingTimer = window.setInterval(() => this.raw({ t: "ping", n: performance.now() }), 2500);
+    this.lastRecv = performance.now();
+    this.pingTimer = window.setInterval(() => {
+      this.raw({ t: "ping", n: performance.now() });
+      this.checkAlive(8000);
+    }, 2500);
+  }
+
+  /**
+   * A phone that slept or changed networks can keep a dead connection that still looks open:
+   * if nothing came for a while (pongs come every few seconds), start again.
+   */
+  checkAlive(ms = 5000): void {
+    const ws = this.ws;
+    if (ws && this.everJoined && ws.readyState === WebSocket.OPEN && performance.now() - this.lastRecv > ms) this.dropped(ws);
+  }
+
+  /** Hand the host role on (this player's page was hidden). */
+  yieldHost(): void {
+    if (this.isHost && this.players.length > 1) this.raw({ t: "yield" });
   }
 
   private raw(m: unknown): void {

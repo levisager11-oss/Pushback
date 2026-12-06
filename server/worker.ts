@@ -13,6 +13,7 @@
 //   { t: "msg", to?: pid, d }   passed on as { t: "msg", from, d } (to one player, or to all others)
 //   { t: "lobby", d }           host only: what the host has picked; kept and sent to everyone
 //   { t: "claim" }              "the host has gone quiet": take over if the host sent nothing for a while
+//   { t: "yield" }              host only: "I'm away" (the page was hidden): hand the host role on
 //   { t: "ping", n }            answered with { t: "pong", n }
 // Server to client:
 //   { t: "welcome", you, host, players, lobby }
@@ -35,8 +36,8 @@ interface Member {
 const MAX = 4;
 const CODE = /^[A-Z]{4}$/;
 const PID = /^[A-Za-z0-9_-]{6,40}$/;
-/** A host that has sent nothing for this long can be replaced. */
-const QUIET_MS = 4000;
+/** A host that has sent no game message for this long can be replaced (a little less than the players wait before asking). */
+const QUIET_MS = 2500;
 /** How long an empty room keeps its code, so a player whose connection dropped can come back. */
 const KEEP_MS = 60_000;
 
@@ -172,7 +173,8 @@ export class Room extends DurableObject<Env> {
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     const me = ws.deserializeAttachment() as Member | null;
-    if (!me || typeof raw !== "string" || raw.length > 400_000) return;
+    // Cloudflare takes messages up to 1 MiB.
+    if (!me || typeof raw !== "string" || raw.length > 1_000_000) return;
     let msg: { t?: string; to?: string; d?: unknown; n?: number };
     try {
       msg = JSON.parse(raw);
@@ -180,8 +182,9 @@ export class Room extends DurableObject<Env> {
       return;
     }
     const host = await this.host();
-    if (me.pid === host) this.hostSeen = Date.now();
     if (msg.t === "ping") return this.send(ws, { t: "pong", n: msg.n });
+    // Pings don't count: a host whose game stopped (a hidden tab) still pings.
+    if (me.pid === host) this.hostSeen = Date.now();
     if (msg.t === "msg") {
       const out = JSON.stringify({ t: "msg", from: me.pid, d: msg.d });
       for (const { ws: other, m } of this.members()) {
@@ -205,6 +208,14 @@ export class Room extends DurableObject<Env> {
           // See send().
         }
       }
+      return;
+    }
+    if (msg.t === "yield" && me.pid === host) {
+      const next = this.members().find((x) => x.m.pid !== me.pid);
+      if (!next) return;
+      await this.ctx.storage.put("host", next.m.pid);
+      this.hostSeen = Date.now();
+      await this.broadcastPlayers();
       return;
     }
     if (msg.t === "claim" && me.pid !== host) {

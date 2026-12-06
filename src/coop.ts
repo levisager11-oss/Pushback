@@ -181,3 +181,32 @@ export function shiftFor(s: Setup): ShiftDef {
 
 /** The game mode a co-op shift runs as. */
 export const gameMode = (s: Pick) => (s.mode === "endless" ? "endless" : s.mode === "free" ? "free" : "campaign") as "endless" | "free" | "campaign";
+
+const MODES: CoopMode[] = ["endless", "shift", "free"];
+const TRAFFIC: Traffic[] = ["light", "normal", "heavy"];
+
+/** A pick that came over the network, checked: anything odd falls back to the default. */
+export function cleanPick(p: unknown): Pick {
+  const d = defaultPick();
+  if (!p || typeof p !== "object") return d;
+  const q = p as Partial<Pick>;
+  const airport = COOP_AIRPORTS.includes(q.airport as string) ? (q.airport as string) : d.airport;
+  const mode = MODES.includes(q.mode as CoopMode) ? (q.mode as CoopMode) : d.mode;
+  const shift = COOP_BY_ID[q.shift as string]?.airport === airport ? (q.shift as string) : `coop-${airport}-1`;
+  const f = (q.free ?? {}) as Partial<CoopFree>;
+  const free: CoopFree = {
+    airport,
+    traffic: TRAFFIC.includes(f.traffic as Traffic) ? (f.traffic as Traffic) : "normal",
+    waves: [2, 3, 5].includes(f.waves as number) ? (f.waves as number) : 3,
+    canLose: f.canLose !== false,
+  };
+  return { mode, airport, shift, free };
+}
+
+/** A setup from the host, checked the same way (null if it isn't one). */
+export function cleanSetup(s: unknown): Setup | null {
+  if (!s || typeof s !== "object") return null;
+  const q = s as Partial<Setup>;
+  if (typeof q.run !== "number" || typeof q.seed !== "number" || typeof q.players !== "number") return null;
+  return { ...cleanPick(q), players: clampPlayers(q.players), seed: q.seed | 0, run: q.run | 0 };
+}

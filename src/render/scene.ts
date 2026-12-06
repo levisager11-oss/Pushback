@@ -255,11 +255,15 @@ export class Scene {
   /** Remember how far things move when a new state replaces the old one, to ease them across. */
   nudgeFrom(prev: State, next: State, time: number): void {
     if (prev.airport !== next.airport) return;
+    // Where things are drawn now includes what is left of an earlier easing.
+    const left = new Map<string, { x: number; y: number }>();
+    for (const key of [...this.nudges.keys()]) left.set(key, this.nudge(key, time));
     for (const v of next.vehicles) {
       const o = prev.vehicles[v.id];
       if (!o) continue;
-      const dx = o.x - v.x;
-      const dy = o.y - v.y;
+      const was = left.get(`v${v.id}`);
+      const dx = o.x + (was?.x ?? 0) - v.x;
+      const dy = o.y + (was?.y ?? 0) - v.y;
       const d = Math.hypot(dx, dy);
       if (d > 0.5 && d < 180) this.nudges.set(`v${v.id}`, { dx, dy, at: time });
     }
@@ -269,8 +273,9 @@ export class Scene {
       const a = this.poseOf(prev, o, time);
       const b = this.poseOf(next, f, time);
       if (!a || !b || (a.alt > 0) !== (b.alt > 0)) continue;
-      const dx = a.x - b.x;
-      const dy = a.y - b.y;
+      const was = left.get(`f${f.id}`);
+      const dx = a.x + (was?.x ?? 0) - b.x;
+      const dy = a.y + (was?.y ?? 0) - b.y;
       const d = Math.hypot(dx, dy);
       if (d > 0.5 && d < 240) this.nudges.set(`f${f.id}`, { dx, dy, at: time });
     }
