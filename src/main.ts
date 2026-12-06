@@ -453,9 +453,20 @@ else {
   title();
   // A link to a co-op room (?room=CODE), or Toki asking to open one.
   const room = new URLSearchParams(location.search).get("room") ?? new URLSearchParams(location.search).get("join");
-  if (room) openCoop(coopApp, room);
+  const inToki = !!(window as unknown as { toki?: unknown }).toki && window.parent !== window;
+  let joined = false;
+  const joinRoom = () => {
+    if (!room || joined) return;
+    joined = true;
+    openCoop(coopApp, room, inToki);
+  };
+  // In Toki an invite brings the friend straight into the room, under their Toki name: wait a
+  // moment for Toki to say it. Elsewhere, ask for a name first if none is saved.
+  if (room && inToki && !save.name) setTimeout(joinRoom, 1500);
+  else joinRoom();
   tokiOnHost(() => hostForToki(coopApp));
   tokiOnName(() => {
     // The name is read from Toki whenever a room is opened or joined.
+    if (room && !joined) joinRoom();
   });
 }

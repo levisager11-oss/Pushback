@@ -29,6 +29,9 @@ const toki = {
   screenshots: ["toki/shot-1.jpg", "toki/shot-3.jpg", "toki/shot-5.jpg", "toki/shot-6.jpg"],
   score_order: "high",
   score_format: "points",
+  // Co-op rooms that friends join with a code (?room=CODE in invite links).
+  multiplayer: true,
+  max_players: 4,
   boards: [
     { id: "", name: "Endless shift", name_de: "Endlos-Schicht" },
     { id: "own", name: "Endless, your airport", name_de: "Endlos, dein Flughafen", score_order: "high", score_format: "points" },

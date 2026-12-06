@@ -24,6 +24,13 @@ describe("what Toki is told about the game", () => {
   });
 });
 
+describe("multiplayer", () => {
+  it("is listed as a game with rooms for up to four", () => {
+    expect(toki.multiplayer).toBe(true);
+    expect(toki.max_players).toBe(4);
+  });
+});
+
 describe("pictures", () => {
   it("has a cover and no more screenshots than Toki takes", () => {
     expect(toki.cover_image).toBeTruthy();
