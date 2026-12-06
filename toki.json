@@ -25,6 +25,8 @@
   ],
   "score_order": "high",
   "score_format": "points",
+  "multiplayer": true,
+  "max_players": 4,
   "boards": [
     {
       "id": "",

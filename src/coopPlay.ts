@@ -38,14 +38,17 @@ let entry: EntryState = { name: "", code: "", busy: false, err: "", fixedName: f
 
 const myName = () => tokiName() || app.save.name || "Player";
 
-/** Open the co-op screens; with a code, join that room straight away. */
-export function openCoop(a: App, code = ""): void {
+/**
+ * Open the co-op screens; with a code, join that room straight away (`now`: even without a name,
+ * for a Toki invite, which should take the friend right into the room).
+ */
+export function openCoop(a: App, code = "", now = false): void {
   app = a;
   if (session) return lobby();
   entry = { name: myName() === "Player" && !app.save.name ? "" : myName(), code: cleanCode(code), busy: false, err: "", fixedName: !!tokiName() };
   showEntry();
   // A link with a room code: join at once if the name is known, else ask for it first.
-  if (code && cleanCode(code).length === 4 && (tokiName() || app.save.name)) void join(code, myName());
+  if (code && cleanCode(code).length === 4 && (now || tokiName() || app.save.name)) void join(code, myName());
 }
 
 /** Toki's "invite friends" before a room is open: open one. */
