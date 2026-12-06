@@ -1,6 +1,6 @@
 // Endless shifts and free play: shifts that are put together while playing instead of written by hand.
 
-import { AIRPORTS } from "./sim/airport";
+import { AIRPORTS, isHub } from "./sim/airport";
 import { profileWave, seeded, type Traffic } from "./sim/gen";
 import { shiftsOf } from "./sim/shifts";
 import { addFlights, addVehicle, openGate, vehicleRoom } from "./sim/sim";
@@ -34,11 +34,19 @@ export function endlessShift(own: boolean, airport: string, seed: number): Shift
 
 const openGates = (state: State) => state.gates.filter((g) => g.open).length;
 
+/** Co-op: how many times as many planes a wave has as a wave played alone. */
+export function waveScale(airport: string, players: number): number {
+  const n = Math.min(4, Math.max(2, Math.round(players)));
+  if (isHub(airport)) return AIRPORTS[airport].gates.length / (4.6 + 0.08 * AIRPORTS[airport].gates.length);
+  return 1 + 0.25 * (n - 1);
+}
+
 /** Put the next wave on the board. */
 export function nextWave(state: State, startIn = 14): void {
   const def = AIRPORTS[state.airport];
   const rnd = () => rngNext(state);
-  addFlights(state, profileWave(rnd, def, state.wave, state.t + startIn, openGates(state), null));
+  const scale = state.coop ? waveScale(state.airport, state.coop) : 1;
+  addFlights(state, profileWave(rnd, def, state.wave, state.t + startIn, openGates(state), null, "normal", scale));
 }
 
 /** Is everything of the current wave on its way out (or gone elsewhere)? */

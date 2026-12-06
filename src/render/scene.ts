@@ -55,6 +55,7 @@ const LOOK: Record<Theme, Look> = {
   winter: { bgTop: "#f2f6f9", bgBot: "#e2ebf2", ground: "#eaf1f6", apron: "#dbe3ea", apronEdge: "#c3ced9", taxi: "#93a1b0", runway: "#465360", shoulder: "#f8fbfd", road: "#c2ccd6", roof: "#3aa7d9", tree: "#3f7f66", treeDark: "#2f6450", night: false },
   city: { bgTop: "#d9dee3", bgBot: "#ccd3da", ground: "#d3d9de", apron: "#e6e9ec", apronEdge: "#c5ccd3", taxi: "#98a3ae", runway: "#48535e", shoulder: "#bcc5cd", road: "#c9d0d6", roof: "#7a4fd6", tree: "#5aa867", treeDark: "#418a4f", night: false },
   night: { bgTop: "#cfd6de", bgBot: "#c2cad4", ground: "#c8d0d8", apron: "#e2e6ea", apronEdge: "#bec6cf", taxi: "#96a1ad", runway: "#454f5a", shoulder: "#b4bdc7", road: "#c6cdd4", roof: "#e0a526", tree: "#5aa867", treeDark: "#418a4f", night: true },
+  desert: { bgTop: "#f0dcab", bgBot: "#e6cd95", ground: "#ead3a0", apron: "#ecebe6", apronEdge: "#d6d1c3", taxi: "#a6a59c", runway: "#4e555c", shoulder: "#dcc58e", road: "#d3d0c6", roof: "#e86a3a", tree: "#5aa36a", treeDark: "#428651", night: false },
   coast: { bgTop: "#bfe0a0", bgBot: "#a9d58e", ground: "#b4da98", apron: "#e6e9ea", apronEdge: "#cbd2d6", taxi: "#9aa5af", runway: "#49545f", shoulder: "#cfd9b0", road: "#cad1d6", roof: "#1fa3a3", tree: "#4fa560", treeDark: "#3a874a", night: false },
 };
 
@@ -546,6 +547,16 @@ export class Scene {
           ctx.stroke();
         }
         ctx.restore();
+      } else if (d.k === "dune") {
+        ctx.fillStyle = d.c;
+        ctx.beginPath();
+        ctx.ellipse(d.x, d.y, d.w / 2, d.h / 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,.35)";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(d.x, d.y - d.h * 0.12, d.w * 0.36, d.h * 0.22, 0, Math.PI * 1.1, Math.PI * 1.9);
+        ctx.stroke();
       } else if (d.k === "lake") {
         ctx.fillStyle = "#cfe6f3";
         ctx.beginPath();
