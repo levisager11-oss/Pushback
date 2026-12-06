@@ -44,7 +44,8 @@ export function openCoop(a: App, code = ""): void {
   if (session) return lobby();
   entry = { name: myName() === "Player" && !app.save.name ? "" : myName(), code: cleanCode(code), busy: false, err: "", fixedName: !!tokiName() };
   showEntry();
-  if (code && cleanCode(code).length === 4) void join(code, myName());
+  // A link with a room code: join at once if the name is known, else ask for it first.
+  if (code && cleanCode(code).length === 4 && (tokiName() || app.save.name)) void join(code, myName());
 }
 
 /** Toki's "invite friends" before a room is open: open one. */
@@ -108,8 +109,8 @@ function done(s: Session, err: RoomError | ""): void {
   entry = { ...entry, busy: false, err: "" };
   tokiRoom(s.room.code);
   tokiEvent("coop-room");
-  // Joined a room that is playing: the host sends the shift, and it starts by itself.
-  lobby();
+  // Joined a room that is playing: the host sends the shift, and it starts by itself (it may already have).
+  if (!s.game) lobby();
 }
 
 function newSession(): Session {
@@ -235,7 +236,6 @@ function over(s: Session, setup: Setup, state: State): void {
   const shift = shiftFor(setup);
   const save = app.save;
   music("menu");
-  app.record(state);
   let out = null;
   let newBest = false;
   let best = 0;
@@ -253,7 +253,8 @@ function over(s: Session, setup: Setup, state: State): void {
       tokiEvent("coop-shift-won");
     }
   }
-  app.store();
+  // Lifetime numbers and badges, once the stars are in.
+  app.record(state);
   const screen = coopResultScreen(
     { setup, state, out, score: state.score, newBest, best, shiftName: shift.name, bonus: setup.mode === "shift" ? shift.bonus : null, isHost: s.isHost },
     {

@@ -96,8 +96,9 @@ export class Game implements HudHost {
     this.demo = opts.mode === "demo";
     this.state = opts.resume ?? createSim(opts.shift, { ...opts.sim, endless: opts.mode === "endless" || opts.mode === "endlessOwn" });
     if (this.state.endless && !this.state.flights.length) nextWave(this.state, 4);
-    this.bot = this.demo ? newBot(0.9) : null;
-    if (this.bot && !opts.resume) {
+    // For testing co-op: ?bot=1 lets a bot play the host's side (its orders reach the others with the state).
+    this.bot = this.demo ? newBot(0.9) : opts.net && new URLSearchParams(location.search).has("bot") ? newBot(0.5) : null;
+    if (this.demo && this.bot && !opts.resume) {
       // Start the demo in the middle of the action.
       const ev: Ev[] = [];
       for (let i = 0; i < 45 * 60; i++) {
@@ -435,7 +436,7 @@ export class Game implements HudHost {
       const speed = this.opts.speed * TEST_SPEED;
       this.acc = Math.min(this.acc + dt * speed, 0.25 * Math.max(1, speed));
       while (this.acc >= STEP && !this.state.over) {
-        if (this.bot) botStep(this.state, this.bot);
+        if (this.bot && !this.follower) botStep(this.state, this.bot);
         step(this.state, STEP, ev);
         this.acc -= STEP;
       }

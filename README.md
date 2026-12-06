@@ -17,6 +17,8 @@ npm run dev
 ## Where things are
 
 - `src/sim/`: the rules, with no drawing and no browser code. `sim.ts` is one shift, `airport.ts` the six airports and the paths planes follow, `shifts.ts` the campaign, `gen.ts` makes flight lists, `bot.ts` is the test player.
+- `src/coop.ts`: co-op rules (Meridian International, which grows with the team, the six airports scaled for two to four players, co-op shifts). `src/coopPlay.ts` and `src/ui/coopScreens.ts`: joining a room, the room screen and results. `src/net/`: the connection to a room (`room.ts`), keeping everyone's airport the same (`session.ts`) and packing states (`wire.ts`).
+- `server/`: the room server, a Cloudflare Worker with one Durable Object per room code. It only knows players and passes messages; the host's browser runs the shift.
 - `src/modes.ts`: the endless shift (waves and bonus cards) and free play. `src/upgrades.ts`: what money buys. `src/achievements.ts`: the badges.
 - `src/render/`: the airport, planes and vehicles on a canvas.
 - `src/ui/`: play screen, menus and the hints that teach the game.
@@ -28,6 +30,18 @@ npm run dev
 
 The game is on Toki from this repository. `.github/workflows/toki.yml` (added by Toki) runs on every push to the `claude/upbeat-fermat-gla1a3` branch: it installs the packages, runs `npm run build` and uploads `dist/` to Toki. It needs no key. It can also be started by hand on GitHub under Actions, Toki, Run workflow. Raise `version` in `scripts/toki-json.ts` and add `notes` there when players should get an update note.
 
+## Co-op
+
+Two to four players run one airport together. One of them is the host: their browser runs the shift and sends its whole state (rounded and compressed, a few kilobytes) about once a second, and passes every order on. The others run the same shift in between, carry out their own orders at once and redo the ones the host hasn't confirmed on top of each new state. If the host leaves or goes quiet for a few seconds, the room server names someone else, whose game carries on.
+
+The room server is deployed at `wss://pushback-rooms.levisager.workers.dev` (set `VITE_ROOMS` to use another). To deploy a change:
+
+```bash
+cd server && npm install && npx wrangler deploy
+```
+
+To try co-op locally, open two browser windows. `?room=CODE` joins a room, `?speed=4` runs the clock faster and `?bot=1` lets a test player run the host's side.
+
 ## Balance
 
 `npm test` plays every shift with a quick, a slow and an idle test player and prints how each does. To retune turnaround times after changing layouts or job lengths:
@@ -36,7 +50,7 @@ The game is on Toki from this repository. `.github/workflows/toki.yml` (added by
 TUNE=1 npx vitest run tests/tune.test.ts
 ```
 
-It prints, for every shift after the island, the turnaround time at which a quick player has a few seconds to spare.
+It prints, for every shift after the island, the turnaround time at which a quick player has a few seconds to spare. `tests/coop.test.ts` does the same for the co-op shifts with two, three and four players, played by a test team.
 
 ## Sound
 

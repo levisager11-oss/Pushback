@@ -137,8 +137,10 @@ export class Session {
 
   private onPlayers(list: Player[], host: string): void {
     const me = this.room.pid;
+    // The first list is everyone already here: nobody "joined".
+    const first = this.known.size === 0;
     for (const p of list) {
-      if (!this.known.has(p.pid) && this.known.size && p.pid !== me) this.ui.note(T.coop.joined(p.name));
+      if (!this.known.has(p.pid) && !first && p.pid !== me) this.ui.note(T.coop.joined(p.name));
       this.known.set(p.pid, p.name);
     }
     for (const [pid, name] of this.known) {
