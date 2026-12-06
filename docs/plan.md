@@ -24,6 +24,7 @@ Decisions from the planning questions (2 December 2026). The working title was T
 - Money buys vehicles and build-out per airport, and crew skills and automation helpers company-wide.
 - A logbook with lifetime stats. A closed shift can be resumed.
 - No daily challenge and no Toki cosmetics for now.
+- Co-op for two to four players, by room code, link or Toki invite. Everyone can give every order, and anyone can pause for everyone. Modes: an endless co-op shift (Meridian has its own team list on Toki), three co-op shifts per airport with stars (each unlocked by a star in the one before, as the host has them), and free play. Meridian International grows with the team (7, 9 or 11 gates, two runways); at the six campaign airports every gate is open, a second runway handles take-offs, and every player brings more trucks and busier waves. Upgrades bought alone don't count in co-op.
 
 ## Screens and sound
 
@@ -34,7 +35,7 @@ Decisions from the planning questions (2 December 2026). The working title was T
 
 ## Toki
 
-- High-score lists: endless with the fixed kit (main list), endless with your own airport, and one per campaign airport.
+- High-score lists: endless with the fixed kit (main list), endless with your own airport, one per campaign airport, and co-op endless at Meridian.
 - 20 to 30 achievements, and stats moments.
 - The developer adds the game from GitHub; `toki.json` describes it.
 
@@ -48,3 +49,4 @@ Everything above is built: six airports with 40 shifts, endless shift, free play
 - The endless shift on the main list is always played at Sola Cay with a standard kit; "your airport" can be any unlocked airport.
 - Music changes between a calm and a busy track instead of adding layers.
 - Radio lines are spoken without flight numbers; the subtitle names the flight.
+- Co-op: the host's browser runs the shift; the room server only passes messages. A co-op shift can't be resumed after everyone has left. Players who join a running shift play the airport at the size it started with.

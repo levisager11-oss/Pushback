@@ -1,14 +1,16 @@
 import "./style.css";
 import { ACHIEVEMENTS, newlyEarned } from "./achievements";
 import { music, setSound, setVolumes, sfx, unlockAudio } from "./audio/sfx";
-import { Game } from "./game";
+import { hostForToki, inRoom, openCoop, type App } from "./coopPlay";
+import { Game, type GameOpts } from "./game";
 import { endlessShift, freeShift, optionalJobs, type FreeSetup } from "./modes";
 import { loadSave, loadShift, storeSave, storeShift, type Mode } from "./save";
 import { AIRPORT_LIST } from "./sim/airport";
 import { BONUS_MONEY, outcome } from "./sim/sim";
 import { SHIFT_BY_ID, shiftsOf } from "./sim/shifts";
 import type { ShiftDef, State } from "./sim/types";
-import { tokiAchievement, tokiEvent, tokiScore } from "./toki";
+import { tokiAchievement, tokiEvent, tokiOnHost, tokiOnName, tokiScore } from "./toki";
+import { T } from "./strings";
 import {
   airportOpen,
   briefScreen,
@@ -33,7 +35,10 @@ const overlay = document.createElement("div");
 overlay.className = "overlay";
 const toasts = document.createElement("div");
 toasts.className = "toasts";
-app.append(stage, overlay, toasts);
+const netWarn = document.createElement("div");
+netWarn.className = "netwarn";
+netWarn.setAttribute("role", "status");
+app.append(stage, overlay, toasts, netWarn);
 
 const save = loadSave();
 setSound(save.sound);
@@ -57,16 +62,21 @@ function show(screen: HTMLElement | null): void {
   if (game) game.covered = !!screen;
 }
 
+function toast(text: string, icon = "✈️", small = ""): void {
+  const t = document.createElement("div");
+  t.className = "toast";
+  t.innerHTML = `<i>${icon}</i><span>${small ? `<small>${small}</small>` : ""}<b></b></span>`;
+  t.querySelector("b")!.textContent = text;
+  toasts.append(t);
+  setTimeout(() => t.remove(), 4200);
+}
+
 /** A badge earned: tell Toki, and show it here too (Toki shows its own note when the game runs there). */
 function award(state: State | null): void {
   for (const id of newlyEarned(save, state)) {
     tokiAchievement(id);
     const a = ACHIEVEMENTS.find((x) => x.id === id)!;
-    const t = document.createElement("div");
-    t.className = "toast";
-    t.innerHTML = `<i>${a.icon}</i><span><small>Badge earned</small><b>${a.name}</b></span>`;
-    toasts.append(t);
-    setTimeout(() => t.remove(), 4200);
+    toast(a.name, a.icon, "Badge earned");
   }
   storeSave(save);
 }
@@ -135,9 +145,53 @@ function title(): void {
 }
 
 function hub(): void {
+  if (inRoom()) return openCoop(coopApp);
   demo();
-  show(hubScreen(save, { back: title, airport: shifts, endless: () => endless("island"), free: () => free(freeDefault()), shop: () => shop(lastAirport(), hub), logbook, settings: () => settings(hub) }));
+  show(
+    hubScreen(save, {
+      back: title,
+      airport: shifts,
+      endless: () => endless("island"),
+      free: () => free(freeDefault()),
+      coop: () => openCoop(coopApp),
+      shop: () => shop(lastAirport(), hub),
+      logbook,
+      settings: () => settings(hub),
+    }),
+  );
 }
+
+/** What co-op needs from here. */
+const coopApp: App = {
+  save,
+  store: () => storeSave(save),
+  show,
+  play: (opts: GameOpts) => {
+    game?.destroy();
+    current = null;
+    game = new Game(stage, opts);
+    return game;
+  },
+  menus: () => {
+    if (game?.coop) game.destroy(), (game = null);
+    demo();
+  },
+  hub: () => {
+    if (game?.coop) game.destroy(), (game = null);
+    hub();
+  },
+  settings,
+  toggleSound,
+  toast: (text) => toast(text, "👥"),
+  record: (state) => {
+    record(state);
+    award(state);
+  },
+  netWarn: (on) => {
+    netWarn.textContent = T.coop.reconnecting;
+    netWarn.classList.toggle("show", on);
+  },
+};
 
 const lastAirport = () => current?.shift.airport ?? "island";
 
@@ -370,7 +424,8 @@ const nextAirportOpen = (airport: string): boolean => {
 // Leaving the page or switching apps: pause and keep the shift. The time away counts as a pause.
 let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
-  if (!game || game.demo || game.state.over) return;
+  // A co-op shift goes on for the others.
+  if (!game || game.demo || game.coop || game.state.over) return;
   if (document.hidden) {
     hiddenAt = performance.now();
     game.paused = true;
@@ -394,4 +449,13 @@ requestAnimationFrame(loop);
 // Recording mode (?record=1): a scene that plays by itself, for promo videos. Its code is only
 // loaded with that parameter, so normal players never get it.
 if (new URLSearchParams(location.search).has("record")) void import("./record").then((m) => m.start(stage));
-else title();
+else {
+  title();
+  // A link to a co-op room (?room=CODE), or Toki asking to open one.
+  const room = new URLSearchParams(location.search).get("room") ?? new URLSearchParams(location.search).get("join");
+  if (room) openCoop(coopApp, room);
+  tokiOnHost(() => hostForToki(coopApp));
+  tokiOnName(() => {
+    // The name is read from Toki whenever a room is opened or joined.
+  });
+}

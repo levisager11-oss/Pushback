@@ -43,6 +43,10 @@ export interface Save {
   stats: Stats;
   set: Settings;
   ach: Record<string, boolean>;
+  /** Co-op: best stars per co-op shift, best endless score per airport, and the name shown in rooms. */
+  coopStars: Record<string, number>;
+  coopBest: Record<string, number>;
+  name: string;
 }
 
 const KEY = "pushback.save";
@@ -61,6 +65,9 @@ const fresh = (): Save => ({
   stats: { flights: 0, onTime: 0, late: 0, diverted: 0, bestStreak: 0, shifts: 0, earned: 0, bestWave: 0, bought: 0, tally: {} },
   set: { music: 0.6, sfx: 0.8, voice: 0.8, subs: true, speed: 1, lefty: false },
   ach: {},
+  coopStars: {},
+  coopBest: {},
+  name: "",
 });
 
 export function loadSave(): Save {

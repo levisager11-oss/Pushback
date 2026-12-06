@@ -3,7 +3,7 @@
 import { music, radio, sfx } from "./audio/sfx";
 import { applyCard, drawCards, nextWave, waveDone, type Card } from "./modes";
 import { svg, type IconName } from "./render/icons";
-import { Scene } from "./render/scene";
+import { Scene, type Mark } from "./render/scene";
 import type { Mode } from "./save";
 import { AIRPORTS } from "./sim/airport";
 import { botStep, newBot, type Bot } from "./sim/bot";
@@ -17,6 +17,21 @@ const STEP = 1 / 60;
 // For testing: ?speed=4 runs the clock faster (never slower: that would make high scores easy).
 const TEST_SPEED = Math.min(8, Math.max(1, Number(new URLSearchParams(location.search).get("speed")) || 1));
 const HAS_GATE = ["cleared", "landing", "taxiIn", "atGate"];
+/** Things that happen once to a flight: in co-op a new state from the host can replay them, so they are shown only once. */
+const ONCE = new Set<Ev["k"]>(["arrive", "landed", "ready", "takeoff", "offBlock", "diverted", "fault", "jobDone", "deiceExpired"]);
+
+/** Something a player does, in a form that can be sent to the other players of a co-op room. */
+export type Cmd = { a: "assign"; f: number; g: number } | { a: "job"; f: number; j: JobType } | { a: "pause"; on: boolean } | { a: "card"; i: number; w: number };
+
+/** What a co-op room adds to a shift. */
+export interface NetHooks {
+  /** A player here did something: the room decides who applies it. */
+  local(c: Cmd): void;
+  /** The player picked another plane (shown to the others). */
+  selected(id: number): void;
+}
+
+export type { Mark } from "./render/scene";
 
 export interface GameOpts {
   shift: ShiftDef;
@@ -33,6 +48,8 @@ export interface GameOpts {
   onOver: (state: State) => void;
   onSave: (state: State) => void;
   onWave?: (wave: number) => void;
+  /** Co-op. */
+  net?: NetHooks;
 }
 
 const CARD_ICON: Record<Card["k"], IconName> = { veh: "upgrade", gate: "plane", hold: "hold", crews: "clean", drive: "bolt", tanks: "fuel", time: "clock" };
@@ -48,6 +65,12 @@ export class Game implements HudHost {
   paused = false;
   /** The menu or a results screen is open on top. */
   covered = false;
+  /** Co-op, not the host: the host's game decides; this one follows it. */
+  follower = false;
+  /** Co-op: what the teammates have picked. */
+  marks: Mark[] = [];
+  /** Co-op: who paused the shift for everyone. */
+  pausedBy = "";
   private frozen = false;
   private time = 0;
   private acc = 0;
@@ -66,14 +89,16 @@ export class Game implements HudHost {
   private pointers = new Map<number, { x: number; y: number; sx: number; sy: number; moved: boolean }>();
   private pinch = 0;
   private cleanup: (() => void)[] = [];
+  private fired = new Set<string>();
 
   constructor(root: HTMLElement, private opts: GameOpts) {
     this.shift = opts.shift;
     this.demo = opts.mode === "demo";
     this.state = opts.resume ?? createSim(opts.shift, { ...opts.sim, endless: opts.mode === "endless" || opts.mode === "endlessOwn" });
     if (this.state.endless && !this.state.flights.length) nextWave(this.state, 4);
-    this.bot = this.demo ? newBot(0.9) : null;
-    if (this.bot && !opts.resume) {
+    // For testing co-op: ?bot=1 lets a bot play the host's side (its orders reach the others with the state).
+    this.bot = this.demo ? newBot(0.9) : opts.net && new URLSearchParams(location.search).has("bot") ? newBot(0.5) : null;
+    if (this.demo && this.bot && !opts.resume) {
       // Start the demo in the middle of the action.
       const ev: Ev[] = [];
       for (let i = 0; i < 45 * 60; i++) {
@@ -108,7 +133,7 @@ export class Game implements HudHost {
     this.el.append(this.hud.top, apron, this.hud.strip, this.hud.actions, this.cardsEl);
     root.append(this.el);
     if (!this.demo) {
-      this.coach = new Coach(this.el, opts.mode === "campaign" ? this.shift.coach : "", opts.seen, opts.onSeen);
+      if (!opts.net) this.coach = new Coach(this.el, opts.mode === "campaign" ? this.shift.coach : "", opts.seen, opts.onSeen);
       this.bindInput(canvas);
     }
     this.layout();
@@ -142,36 +167,86 @@ export class Game implements HudHost {
     if (this.sel === id) return;
     this.sel = id;
     if (id >= 0) sfx.select();
+    this.opts.net?.selected(id);
   }
 
   assign(gate: number): void {
     const f = this.state.flights[this.sel];
-    if (f && canAssign(this.state, f, gate)) {
-      assignGate(this.state, f.id, gate);
-      sfx.order();
-      this.say("cleared", T.radio.cleared(f.call, AIRPORTS[this.state.airport].gates[gate].label));
-    } else sfx.deny();
+    if (f && canAssign(this.state, f, gate)) this.act({ a: "assign", f: f.id, g: gate });
+    else sfx.deny();
   }
 
   job(type: JobType): void {
     const f = this.state.flights[this.sel];
     if (!f) return;
     const job = jobOf(f, type);
-    if (job?.st === "queued" && queuePlace(this.state, f.id, type) > 1) {
-      rushJob(this.state, f.id, type);
-      sfx.order();
-      return;
-    }
-    if (!jobBlock(f, type) && orderJob(this.state, f.id, type)) {
-      sfx.order();
-      if (type === "pushback") this.say("push", T.radio.push(f.call));
-    } else sfx.deny();
+    if ((job?.st === "queued" && queuePlace(this.state, f.id, type) > 1) || !jobBlock(f, type)) this.act({ a: "job", f: f.id, j: type });
+    else sfx.deny();
   }
 
   togglePause(): void {
     if (this.state.over || this.offering) return;
-    this.paused = !this.paused;
-    (this.paused ? sfx.pause : sfx.resume)();
+    this.act({ a: "pause", on: !this.paused });
+  }
+
+  /** Do something now (alone), or hand it to the co-op room. */
+  private act(c: Cmd): void {
+    if (this.opts.net) this.opts.net.local(c);
+    else this.apply(c, true);
+  }
+
+  /**
+   * Carry out a player's command on this game's state. `mine` is true for this player's own
+   * taps (they get the sounds); `by` names a teammate; `quiet` repeats a command without any
+   * sound. Returns false if it can't be done (any more).
+   */
+  apply(c: Cmd, mine: boolean, by = "", quiet = false): boolean {
+    const st = this.state;
+    if (c.a === "assign") {
+      const f = st.flights[c.f];
+      if (!f || !canAssign(st, f, c.g)) return false;
+      assignGate(st, f.id, c.g);
+      if (mine && !quiet) {
+        sfx.order();
+        this.say("cleared", T.radio.cleared(f.call, AIRPORTS[st.airport].gates[c.g].label));
+      }
+      return true;
+    }
+    if (c.a === "job") {
+      const f = st.flights[c.f];
+      if (!f) return false;
+      const job = jobOf(f, c.j);
+      if (job?.st === "queued") {
+        if (!rushJob(st, f.id, c.j)) return false;
+        if (mine && !quiet) sfx.order();
+        return true;
+      }
+      if (jobBlock(f, c.j) || !orderJob(st, f.id, c.j)) return false;
+      if (mine && !quiet) {
+        sfx.order();
+        if (c.j === "pushback") this.say("push", T.radio.push(f.call));
+      }
+      return true;
+    }
+    if (c.a === "pause") {
+      if (st.over || this.paused === c.on) return this.paused === c.on;
+      this.paused = c.on;
+      this.pausedBy = c.on ? by : "";
+      if (!quiet) (c.on ? sfx.pause : sfx.resume)();
+      return true;
+    }
+    // A bonus card between endless waves.
+    if (st.wave !== c.w || !st.offer[c.i]) return false;
+    applyCard(st, st.offer[c.i]);
+    st.offer = [];
+    st.wave++;
+    nextWave(st);
+    this.scene.setOpenGates(st.gates.flatMap((g, i) => (g.open ? [i] : [])));
+    this.closeOffer();
+    if (!quiet) sfx.buy();
+    this.opts.onWave?.(st.wave + 1);
+    this.saveNow();
+    return true;
   }
 
   openMenu(): void {
@@ -278,11 +353,16 @@ export class Game implements HudHost {
   // ----- Endless: a choice of bonuses after every wave ------------------------------------------
 
   private offer(): void {
+    // In co-op only the host draws the cards; the others show what the host's state offers.
+    if (!this.state.offer.length) {
+      if (this.follower) return;
+      this.state.offer = drawCards(this.state);
+    }
     this.offering = true;
-    this.paused = false;
-    if (!this.state.offer.length) this.state.offer = drawCards(this.state);
+    if (!this.opts.net) this.paused = false;
     const cards = this.state.offer;
-    this.cardsEl.innerHTML = `<div class="wavebox"><h3>${T.endless.waveDone(this.state.wave + 1)}</h3><p>${T.endless.pick}</p><div class="wcards">${cards
+    const wave = this.state.wave;
+    this.cardsEl.innerHTML = `<div class="wavebox"><h3>${T.endless.waveDone(this.state.wave + 1)}</h3><p>${this.opts.net ? T.coop.pickAny : T.endless.pick}</p><div class="wcards">${cards
       .map((c, i) => {
         const t = cardText(c);
         return `<button class="wcard" data-i="${i}">${svg(CARD_ICON[c.k])}<b>${t.title}</b><small>${t.sub}</small></button>`;
@@ -293,16 +373,54 @@ export class Game implements HudHost {
     this.cardsEl.onclick = (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>("[data-i]");
       if (!b) return;
-      applyCard(this.state, cards[Number(b.dataset.i)]);
-      this.state.offer = [];
-      this.state.wave++;
-      nextWave(this.state);
-      this.offering = false;
-      this.cardsEl.classList.remove("show");
-      sfx.buy();
-      this.opts.onWave?.(this.state.wave + 1);
-      this.saveNow();
+      this.act({ a: "card", i: Number(b.dataset.i), w: wave });
     };
+  }
+
+  private closeOffer(): void {
+    this.offering = false;
+    this.cardsEl.classList.remove("show");
+  }
+
+  /**
+   * Co-op: take over the host's state. Planes and trucks that jump a little are eased into
+   * their new place instead.
+   */
+  adopt(next: State, paused: boolean, by = ""): void {
+    this.scene.nudgeFrom(this.state, next, this.time);
+    const gatesBefore = this.state.gates.map((g) => g.open).join();
+    this.state = next;
+    if (this.paused !== paused) {
+      this.paused = paused;
+      this.pausedBy = paused ? by : "";
+    }
+    if (gatesBefore !== next.gates.map((g) => g.open).join()) this.scene.setOpenGates(next.gates.flatMap((g, i) => (g.open ? [i] : [])));
+    if (this.offering && !next.offer.length) this.closeOffer();
+  }
+
+  /** Co-op: the host ended the shift. */
+  end(final: State): void {
+    this.adopt(final, false);
+    if (this.ended) return;
+    this.ended = true;
+    this.opts.onOver(this.state);
+  }
+
+  /** A co-op shift (it can't be paused by leaving the page, and isn't kept). */
+  get coop(): boolean {
+    return !!this.opts.net;
+  }
+
+  /** Co-op: become the host (the old one left), or stop being it. */
+  setFollower(on: boolean): void {
+    this.follower = on;
+  }
+
+  /** Run the clock forward (co-op: catching up with the host after a snapshot). */
+  advance(seconds: number): void {
+    if (this.paused || this.state.over) return;
+    const ev: Ev[] = [];
+    for (let t = 0; t < seconds && !this.state.over; t += STEP) step(this.state, STEP, ev);
   }
 
   // ----- Each frame -------------------------------------------------------------------------
@@ -311,16 +429,18 @@ export class Game implements HudHost {
     this.time += dt;
     const ev: Ev[] = [];
     this.frozen = !this.covered && !this.offering && !!this.coach?.update(this, dt);
-    const running = !this.paused && !this.frozen && !this.covered && !this.offering && !this.state.over;
+    // In co-op the shift goes on for the others while one player has the menu open.
+    const covered = this.covered && !this.opts.net;
+    const running = !this.paused && !this.frozen && !covered && !this.offering && !this.state.over;
     if (running) {
       const speed = this.opts.speed * TEST_SPEED;
       this.acc = Math.min(this.acc + dt * speed, 0.25 * Math.max(1, speed));
       while (this.acc >= STEP && !this.state.over) {
-        if (this.bot) botStep(this.state, this.bot);
+        if (this.bot && !this.follower) botStep(this.state, this.bot);
         step(this.state, STEP, ev);
         this.acc -= STEP;
       }
-    } else if ((this.paused || this.covered) && !this.state.over && !this.offering) this.state.pausedFor += dt; // the menu counts as a pause too
+    } else if ((this.paused || covered) && !this.state.over && !this.offering && !this.follower) this.state.pausedFor += dt; // the menu counts as a pause too
     this.react(ev);
     if (this.state.endless && !this.state.over && !this.offering && !this.demo && waveDone(this.state)) this.offer();
 
@@ -329,15 +449,21 @@ export class Game implements HudHost {
     if (sel && sel.st !== "holding" && !HAS_GATE.includes(sel.st)) this.sel = -1;
 
     this.banner.classList.toggle("show", this.paused && !this.covered && !this.state.over);
+    const pauseText = this.pausedBy ? T.coop.pausedBy(this.pausedBy) : T.paused;
+    if (this.banner.dataset.v !== pauseText) {
+      this.banner.dataset.v = pauseText;
+      this.banner.querySelector("b")!.textContent = pauseText;
+    }
     this.fitBtn.classList.toggle("show", (this.scene.zoomed || this.scene.homeIsCloser) && !this.demo);
     this.subs.classList.toggle("show", this.time < this.subUntil && !this.paused);
-    this.scene.draw(this.state, this.sel, this.time, running || this.demo ? dt : 0, this.paused && !this.covered, dt);
+    this.scene.draw(this.state, this.sel, this.time, running || this.demo ? dt : 0, this.paused && !this.covered, dt, this.marks);
     if (!this.demo) {
       this.hud.update();
       this.tuneMusic(dt);
     }
 
-    if (this.state.over && !this.ended) {
+    // Co-op: a follower's own clock may run ahead into the end; only the host's word ends the shift.
+    if (this.state.over && !this.ended && !this.follower) {
       // Hand the result over at once, so closing the page now can't lose it or bring the shift back.
       this.ended = true;
       this.opts.onOver(this.state);
@@ -372,7 +498,8 @@ export class Game implements HudHost {
 
   saveNow(): void {
     this.sinceSave = 0;
-    if (!this.demo && !this.state.over && this.state.t > 1) this.opts.onSave(this.state);
+    // A co-op shift can't be resumed alone, so it isn't kept.
+    if (!this.demo && !this.opts.net && !this.state.over && this.state.t > 1) this.opts.onSave(this.state);
   }
 
   /** A line on the radio, with its text on screen if subtitles are on. */
@@ -388,6 +515,11 @@ export class Game implements HudHost {
     const demo = this.demo;
     const def = this.scene.def;
     for (const e of ev) {
+      if (this.opts.net && ONCE.has(e.k) && "id" in e) {
+        const key = `${e.k}:${e.id}:${"job" in e ? e.job : ""}`;
+        if (this.fired.has(key)) continue;
+        this.fired.add(key);
+      }
       const f = "id" in e ? this.state.flights[e.id] : null;
       if (e.k === "offBlock" && f) {
         const at = def.stand(f.gate, f.size);
@@ -423,7 +555,7 @@ export class Game implements HudHost {
         else if (f.special === "med") this.say("med", T.radio.med(f.call));
         else this.say("arrive", T.radio.arrive(f.call));
         // Nothing picked yet: offer the new arrival straight away.
-        if (this.sel < 0 && this.opts.seen.tapPlane) this.sel = e.id;
+        if (this.sel < 0 && (this.opts.seen.tapPlane || this.opts.net)) this.sel = e.id;
       } else if (e.k === "ready") {
         sfx.ready();
         this.say("ready", T.radio.ready(f.call));

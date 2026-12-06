@@ -55,6 +55,8 @@ export const LEAD = 16;
 const TAXI = 120;
 const PUSH = 58;
 const APPROACH = 300;
+/** Two runways: seconds between two planes following each other on the approach. */
+const TRAIL = 3;
 /** Bigger planes get this much longer for their turnaround. */
 export const SIZE_ALLOW: Record<Size, number> = { S: 0, M: 12, L: 28 };
 
@@ -85,6 +87,8 @@ export interface SimOpts {
   /** Bought on top of what the shift brings. */
   extra?: { gates?: number; hold?: number; fleet?: Fleet };
   endless?: boolean;
+  /** Co-op: the number of players the shift is set up for. */
+  coop?: number;
 }
 
 export function createSim(shift: ShiftDef, opts: SimOpts = {}): State {
@@ -103,6 +107,7 @@ export function createSim(shift: ShiftDef, opts: SimOpts = {}): State {
     holding: [],
     gates: def.gates.map((g) => ({ open: open.has(g.id), flight: -1 })),
     runway: -1,
+    ...(def.depRunway ? { runway2: -1 } : {}),
     holdSlots: shift.kit.holdSlots + (opts.extra?.hold ?? 0),
     patience: shift.patience,
     mods,
@@ -110,6 +115,7 @@ export function createSim(shift: ShiftDef, opts: SimOpts = {}): State {
     defAllow: shift.allow,
     airlines: shift.airlines,
     endless: !!opts.endless,
+    ...(opts.coop ? { coop: opts.coop } : {}),
     wave: 0,
     offer: [],
     score: 0,
@@ -471,8 +477,30 @@ export function step(state: State, dt: number, ev: Ev[]): void {
     if (f.st === "atGate") tickGate(state, f, dt, ev);
   }
 
-  // Departures get the runway first; then the plane that has waited longest for it.
-  if (state.runway < 0) {
+  if (def.depRunway) {
+    // Two runways: take-offs on the outer one, landings on the inner one, both at once.
+    if ((state.runway2 ?? -1) < 0) {
+      const dep = moving.find((f) => f.st === "holdShort");
+      if (dep) {
+        state.runway2 = dep.id;
+        dep.st = "takeoff";
+        dep.v = 90;
+        ev.push({ k: "takeoff", id: dep.id });
+      }
+    }
+    if (state.runway < 0) {
+      const id = state.holding.find((h) => state.flights[h].st === "cleared");
+      if (id !== undefined) {
+        const f = state.flights[id];
+        state.holding.splice(state.holding.indexOf(id), 1);
+        state.runway = id;
+        f.st = "landing";
+        f.s = 0;
+        moving.push(f);
+      }
+    }
+  } else if (state.runway < 0) {
+    // Departures get the runway first; then the plane that has waited longest for it.
     const dep = moving.find((f) => f.st === "holdShort");
     if (dep) {
       state.runway = dep.id;
@@ -551,8 +579,11 @@ function moveFlight(state: State, def: AirportDef, moving: Flight[], f: Flight, 
       const wasAir = f.s < p.touchdown;
       f.v = f.s < p.touchdown ? Math.max(APPROACH, p.touchdown / 5.5) : f.s < p.exit ? APPROACH - ((f.s - p.touchdown) / (p.exit - p.touchdown)) * (APPROACH - TAXI) : TAXI;
       // Once it turns off the runway it queues behind planes on the taxiway like everyone else.
-      if (f.s < p.exit || !blocked(def, moving, f, p, f.s + f.v * dt)) f.s += f.v * dt;
+      // With two runways planes land close behind each other, so they brake for the one ahead as soon as they are down.
+      if (f.s < (def.depRunway ? p.touchdown : p.exit) || !blocked(def, moving, f, p, f.s + f.v * dt)) f.s += f.v * dt;
       if (wasAir && f.s >= p.touchdown) ev.push({ k: "landed", id: f.id });
+      // Two runways: the next plane follows three seconds behind on the approach (or once this one is down).
+      if (def.depRunway && state.runway === f.id && (f.s >= p.touchdown || f.s >= f.v * TRAIL) && !rollingAhead(def, moving, f)) state.runway = -1;
       if (f.s >= p.clear) {
         f.st = "taxiIn";
         if (state.runway === f.id) state.runway = -1;
@@ -591,7 +622,9 @@ function moveFlight(state: State, def: AirportDef, moving: Flight[], f: Flight, 
     }
     case "taxiOut": {
       const p = def.taxiOut(f.gate, f.size);
-      const s2 = Math.min(p.holdShort, f.s + TAXI * dt);
+      let s2 = Math.min(p.holdShort, f.s + TAXI * dt);
+      // Two runways: wait before crossing the landing runway until it is safe to get across.
+      if (def.depRunway && f.s <= p.cross && s2 > p.cross && !canCross(def, moving, f)) s2 = p.cross;
       if (!blocked(def, moving, f, p, s2)) f.s = s2;
       if (f.s >= p.holdShort) f.st = "holdShort";
       break;
@@ -601,6 +634,7 @@ function moveFlight(state: State, def: AirportDef, moving: Flight[], f: Flight, 
       f.v = Math.min(480, f.v + 140 * dt);
       f.s += f.v * dt;
       if (f.s >= p.liftoff && state.runway === f.id) state.runway = -1;
+      if (f.s >= p.liftoff && state.runway2 === f.id) state.runway2 = -1;
       if (f.s >= p.total) {
         f.st = "gone";
         ev.push({ k: "gone", id: f.id });
@@ -608,6 +642,28 @@ function moveFlight(state: State, def: AirportDef, moving: Flight[], f: Flight, 
       break;
     }
   }
+}
+
+/** Is another landing plane still on the runway, ahead of this one? Then nobody else starts an approach yet. */
+function rollingAhead(def: AirportDef, moving: Flight[], f: Flight): boolean {
+  return moving.some((g) => g !== f && g.st === "landing" && g.s >= def.arrive(g.gate, g.size).touchdown && g.s < def.arrive(g.gate, g.size).exit);
+}
+
+/**
+ * Can a departing plane cross the landing runway now? Not while a landing plane will reach the
+ * crossing in the next few seconds, and not while another departure is already waiting between
+ * the runways (there is room for one).
+ */
+function canCross(def: AirportDef, moving: Flight[], f: Flight): boolean {
+  for (const g of moving) {
+    if (g === f) continue;
+    if (g.st === "landing") {
+      const a = def.arrive(g.gate, g.size);
+      const margin = (PLANE[g.size].len + PLANE[f.size].len) / 2 + 40;
+      if (g.s < a.cross + margin && (a.cross - margin - g.s) / Math.max(g.v, 1) < 4.5) return false;
+    } else if (g.st === "holdShort" || (g.st === "taxiOut" && g.s > def.taxiOut(g.gate, g.size).cross)) return false;
+  }
+  return true;
 }
 
 /** Hand the waiting orders of one kind to free vehicles, first come first served. */

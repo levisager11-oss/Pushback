@@ -1,5 +1,6 @@
 // Badges players earn. The same ids are listed in toki.json, where Toki shows them.
 
+import { coopShiftsOf, HUB } from "./coop";
 import type { Save } from "./save";
 import { AIRPORT_LIST } from "./sim/airport";
 import { shiftsOf, SHIFTS } from "./sim/shifts";
@@ -57,6 +58,8 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: "endless-10k", name: "High flyer", description: "Score 10,000 points in an endless shift.", icon: "🚀", got: (s) => Math.max(s.endless.std, s.endless.own) >= 10000 },
   { id: "upgrades-10", name: "Investor", description: "Buy 10 upgrades.", icon: "💰", got: (s) => ownedCount(s) >= 10 },
   { id: "flights-500", name: "Frequent handler", description: "Handle 500 flights.", icon: "✈️", got: (s) => s.stats.onTime + s.stats.late >= 500 },
+  { id: "team-player", name: "Team player", description: "Earn a star in a co-op shift with friends.", icon: "🤝", got: (s) => Object.values(s.coopStars ?? {}).some((v) => v > 0) },
+  { id: "meridian-crew", name: "Meridian crew", description: "Earn three stars in every co-op shift at Meridian International.", icon: "🏜️", got: (s) => coopShiftsOf(HUB).every((c) => (s.coopStars ?? {})[c.id] === 3) },
 ];
 
 /** The ids newly earned, already marked in the save. */

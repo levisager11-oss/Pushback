@@ -207,6 +207,8 @@ export interface State {
   gates: { open: boolean; flight: number }[];
   /** Flight that has the runway, or -1. */
   runway: number;
+  /** Two runways: the flight taking off from the outer one, or -1. */
+  runway2?: number;
   holdSlots: number;
   patience: number;
   mods: Mods;
@@ -216,6 +218,8 @@ export interface State {
   airlines: string[];
   /** An endless shift never ends by itself. */
   endless: boolean;
+  /** Co-op: how many players the shift was set up for (left out when playing alone). */
+  coop?: number;
   wave: number;
   /** The bonus cards on offer right now (kept here so reloading the page can't reroll them). */
   offer: Card[];

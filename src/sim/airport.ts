@@ -13,7 +13,7 @@ export const fits = (plane: Size, gate: Size) => SIZE_RANK[plane] <= SIZE_RANK[g
 /** Half the room a stand of each size takes along the terminal. */
 const HALF_PITCH: Record<Size, number> = { S: 100, M: 125, L: 160 };
 
-export type Theme = "island" | "country" | "winter" | "city" | "night" | "coast";
+export type Theme = "island" | "country" | "winter" | "city" | "night" | "coast" | "desert";
 
 export interface GateDef {
   id: number;
@@ -41,7 +41,8 @@ export type Decor =
   | { k: "pine"; x: number; y: number; r: number }
   | { k: "field"; x: number; y: number; w: number; h: number; a: number; c: string }
   | { k: "lake"; x: number; y: number; rx: number; ry: number }
-  | { k: "boat"; x: number; y: number; a: number };
+  | { k: "boat"; x: number; y: number; a: number }
+  | { k: "dune"; x: number; y: number; w: number; h: number; c: string };
 
 /** What kind of traffic an airport gets, for endless shifts and free play. */
 export interface Profile {
@@ -69,6 +70,11 @@ export interface AirportDef {
   /** The order in which gates open. */
   open: number[];
   runway: { x1: number; x2: number; y: number; w: number };
+  /**
+   * Co-op airports have a second runway further out, for take-offs only. Planes leaving cross the
+   * landing runway on the way to it.
+   */
+  depRunway?: { x1: number; x2: number; y: number; w: number };
   laneY: number;
   roadY: number;
   roadX1: number;
@@ -104,11 +110,16 @@ export interface ArrivePath extends Path {
   exit: number;
   /** Distance at which the runway is free again. */
   clear: number;
+  /** Distance at which the plane passes the taxiway that crosses the runway (two runways only). */
+  cross: number;
 }
 
 export interface TaxiOutPath extends Path {
   holdShort: number;
   liftoff: number;
+  /** Two runways: where the plane would roll onto the landing runway, and where it is across it. */
+  cross: number;
+  crossed: number;
 }
 
 const PUSH_R = 60;
@@ -132,6 +143,10 @@ interface ApronSpec {
   profile: Profile;
   land?: Pt[];
   decor?: Decor[];
+  /** A second runway for take-offs (co-op airports). */
+  twin?: boolean;
+  /** Parking bays per kind of vehicle, if not SLOTS. */
+  slots?: number;
 }
 
 /** A cheap repeatable random number, for scattering trees and houses. */
@@ -164,7 +179,11 @@ function linearApron(spec: ApronSpec): AirportDef {
   const laneY = NOSE_Y + maxLen + 118;
   // Room between the taxi lane and the runway for the biggest plane to wait clear of landing traffic.
   const ry = laneY + Math.max(158, maxSpan / 2 + maxLen / 2 + 54);
-  const H = ry + 94;
+  // The take-off runway leaves room between the two for the biggest plane to wait clear of both.
+  const dy = spec.twin ? ry + Math.max(220, maxSpan / 2 + maxLen + 76) : ry;
+  const H = dy + 94;
+  // Hand-placed land and decor below the runway move down with the second runway.
+  const shiftY = <T extends { y: number }>(o: T): T => (spec.twin && o.y > ry ? { ...o, y: o.y + (dy - ry) } : o);
   const runway = { x1: 60, x2: W - 60, y: ry, w: 64 };
   const exitX = roadX2 - 40;
   const entryX = roadX1 + 40;
@@ -210,22 +229,23 @@ function linearApron(spec: ApronSpec): AirportDef {
     });
   };
   const has = (t: VehicleType) => spec.vehicles.includes(t);
+  const SL = spec.slots ?? SLOTS;
   let left = roadX1 + 12;
   let right = roadX2 - 12;
   for (const t of ["fuel", "deice"] as VehicleType[]) {
     if (!has(t)) continue;
-    park(t, left, SLOTS);
-    left += SLOTS * BAY + 22;
+    park(t, left, SL);
+    left += SL * BAY + 22;
   }
   for (const t of ["catering", "loader"] as VehicleType[]) {
     if (!has(t)) continue;
-    park(t, right - (SLOTS - 1) * BAY, SLOTS);
-    right -= SLOTS * BAY + 22;
+    park(t, right - (SL - 1) * BAY, SL);
+    right -= SL * BAY + 22;
   }
   const middle = (["bags", "clean", "tug", "mech"] as VehicleType[]).filter(has);
   middle.forEach((t, i) => {
     const centre = left + ((right - left) * (i + 1)) / (middle.length + 1);
-    park(t, centre - ((SLOTS - 1) * BAY) / 2, SLOTS);
+    park(t, centre - ((SL - 1) * BAY) / 2, SL);
   });
   // Second depot: two more bays of each end-of-terminal kind on the opposite side.
   for (const t of ["catering", "loader"] as VehicleType[]) {
@@ -299,7 +319,7 @@ function linearApron(spec: ApronSpec): AirportDef {
     { k: "tank", x: roadX1 + 18, y: 170, r: 21 },
     { k: "tank", x: roadX1 + 68, y: 166, r: 17 },
     { k: "building", x: roadX2 - 98, y: 156, w: 108, h: 54, roof: "#7fc8a0" },
-    ...(spec.decor ?? scatter(spec.theme, W, H, laneY, ry, spec.id.length * 97 + W)),
+    ...(spec.decor?.map(shiftY) ?? scatter(spec.theme, W, H, laneY, dy, spec.id.length * 97 + W)),
   ];
 
   return {
@@ -311,6 +331,7 @@ function linearApron(spec: ApronSpec): AirportDef {
     gates,
     open: spec.open,
     runway,
+    ...(spec.twin ? { depRunway: { x1: runway.x1, x2: runway.x2, y: dy, w: runway.w } } : {}),
     laneY,
     roadY: ROAD_Y,
     roadX1,
@@ -321,7 +342,7 @@ function linearApron(spec: ApronSpec): AirportDef {
     graph: { nodes, adj },
     depot,
     depot2,
-    land: spec.land ?? [],
+    land: (spec.land ?? []).map(shiftY),
     decor,
     profile: spec.profile,
     jobs: spec.jobs,
@@ -348,6 +369,7 @@ function linearApron(spec: ApronSpec): AirportDef {
         p.touchdown = findS(p, (q) => q.x >= Math.max(runway.x1 + 60, exitX - 800) && Math.abs(q.y - ry) < 2);
         p.exit = findS(p, (q) => q.x >= exitX - 55 && Math.abs(q.y - ry) < 2);
         p.clear = findS(p, (q) => q.x > exitX - 60 && q.y < ry - Math.max(runway.w, maxSpan) / 2 - PLANE[size].len / 2 - 6);
+        p.cross = findS(p, (q) => q.x >= entryX && Math.abs(q.y - ry) < 2);
         return p;
       }),
     push: (gate, size) =>
@@ -358,9 +380,11 @@ function linearApron(spec: ApronSpec): AirportDef {
     taxiOut: (gate, size) =>
       memo(`t${gate}${size}`, () => {
         const c = stand(gate, size);
-        const p = makePath(fillet([{ x: c.x + PUSH_R + 1, y: laneY }, { x: entryX, y: laneY }, { x: entryX, y: ry }, { x: runway.x2 + 260, y: ry }], 45)) as TaxiOutPath;
-        p.holdShort = findS(p, (q) => Math.abs(q.x - entryX) < 2 && q.y >= ry - Math.max(runway.w, maxSpan) / 2 - PLANE[size].len / 2 - 14);
-        p.liftoff = findS(p, (q) => Math.abs(q.y - ry) < 2 && q.x >= entryX + Math.min((runway.x2 - entryX) * 0.55, 520));
+        const p = makePath(fillet([{ x: c.x + PUSH_R + 1, y: laneY }, { x: entryX, y: laneY }, { x: entryX, y: dy }, { x: runway.x2 + 260, y: dy }], 45)) as TaxiOutPath;
+        p.holdShort = findS(p, (q) => Math.abs(q.x - entryX) < 2 && q.y >= dy - Math.max(runway.w, maxSpan) / 2 - PLANE[size].len / 2 - 14);
+        p.liftoff = findS(p, (q) => Math.abs(q.y - dy) < 2 && q.x >= entryX + Math.min((runway.x2 - entryX) * 0.55, 520));
+        p.cross = spec.twin ? findS(p, (q) => Math.abs(q.x - entryX) < 2 && q.y >= ry - runway.w / 2 - PLANE[size].len / 2 - 10) : p.total;
+        p.crossed = spec.twin ? findS(p, (q) => Math.abs(q.x - entryX) < 2 && q.y >= ry + runway.w / 2 + PLANE[size].len / 2 + 6) : p.total;
         return p;
       }),
   };
@@ -372,7 +396,7 @@ function scatter(theme: Theme, W: number, H: number, laneY: number, ry: number, 
   const out: Decor[] = [];
   const core = (x: number, y: number, pad: number) => x > 60 - pad && x < W - 40 + pad && y > 96 - pad && y < ry + 46 + pad;
   const infield = (x: number, y: number) => x > 190 && x < W - 190 && y > laneY + 44 && y < ry - 52;
-  const kind = theme === "winter" ? "pine" : "tree";
+  const kind = theme === "winter" ? "pine" : theme === "desert" ? "palm" : "tree";
   if (theme === "country" || theme === "coast") {
     const cols = ["#c9dc8f", "#e3d98a", "#9fcf86", "#d7c979", "#b5d68c"];
     for (let i = 0; i < 16; i++) {
@@ -390,9 +414,19 @@ function scatter(theme: Theme, W: number, H: number, laneY: number, ry: number, 
       out.push({ k: "lake", x, y, rx: 70 + rnd() * 90, ry: 40 + rnd() * 50 });
     }
   }
-  if (theme === "city" || theme === "night" || theme === "coast") {
+  if (theme === "desert") {
+    // Low dunes in the sand around the field.
+    const cols = ["#e8cf98", "#efd9a6", "#e2c58a"];
+    for (let i = 0; i < 18; i++) {
+      const x = -380 + rnd() * (W + 760);
+      const y = -260 + rnd() * (H + 520);
+      if (core(x, y, 220)) continue;
+      out.push({ k: "dune", x, y, w: 160 + rnd() * 200, h: 46 + rnd() * 40, c: cols[Math.floor(rnd() * cols.length)] });
+    }
+  }
+  if (theme === "city" || theme === "night" || theme === "coast" || theme === "desert") {
     const roofs = theme === "night" ? ["#3b4a5e", "#46566c", "#334155", "#4b5d74"] : ["#e8dccb", "#d9c7b2", "#cbd5df", "#e6b8a2", "#bcc7d1"];
-    for (let i = 0; i < 44; i++) {
+    for (let i = 0; i < (theme === "desert" ? 22 : 44); i++) {
       const x = -380 + rnd() * (W + 760);
       const y = theme === "coast" ? -260 + rnd() * 330 : -260 + rnd() * (H + 520);
       const w = 50 + rnd() * 90;
@@ -401,7 +435,7 @@ function scatter(theme: Theme, W: number, H: number, laneY: number, ry: number, 
       out.push({ k: "building", x, y, w, h, roof: roofs[Math.floor(rnd() * roofs.length)] });
     }
   }
-  const trees = theme === "city" || theme === "night" ? 26 : 70;
+  const trees = theme === "city" || theme === "night" ? 26 : theme === "desert" ? 40 : 70;
   for (let i = 0; i < trees; i++) {
     const x = -380 + rnd() * (W + 760);
     const y = -260 + rnd() * (H + 520);
@@ -423,13 +457,20 @@ export function inPushZone(def: AirportDef, gate: number, size: Size, p: Pt, oth
 
 // ---------------------------------------------------------------------------------------------
 
+/** The specs of the campaign airports, so co-op can build its own two-runway versions of them. */
+const SPECS: Record<string, ApronSpec> = {};
+function make(spec: ApronSpec): AirportDef {
+  SPECS[spec.id] = spec;
+  return linearApron(spec);
+}
+
 const islandPalms: Decor[] = [
   [42, 300, 11], [46, 392, 12], [40, 480, 10], [44, 580, 11], [1058, 300, 11], [1062, 400, 12],
   [1056, 500, 10], [1060, 600, 11], [236, 142, 10], [262, 176, 9], [870, 124, 9], [470, 112, 9], [650, 108, 9],
   [200, 768, 10], [420, 772, 11], [640, 774, 10], [860, 770, 11], [330, 618, 10], [560, 622, 11], [790, 618, 10],
 ].map(([x, y, r]) => ({ k: "palm" as const, x, y, r }));
 
-export const ISLAND = linearApron({
+export const ISLAND = make({
   id: "island",
   name: "Sola Cay",
   code: "SCY",
@@ -447,7 +488,7 @@ export const ISLAND = linearApron({
   decor: [{ k: "boat", x: 1010, y: 52, a: 0.4 }, { k: "boat", x: 660, y: 36, a: -0.2 }, ...islandPalms],
 });
 
-export const COUNTRY = linearApron({
+export const COUNTRY = make({
   id: "country",
   name: "Elm Valley",
   code: "ELV",
@@ -460,7 +501,7 @@ export const COUNTRY = linearApron({
   profile: { jobs: "bpl", some: { f: 0.75, c: 0.6 }, sizes: "SSM", airlines: ["brightwater", "kiteline", "fenwick", "aldera"], allow: 62, cargo: 0, specials: false },
 });
 
-export const WINTER = linearApron({
+export const WINTER = make({
   id: "winter",
   name: "Norrvik",
   code: "NRV",
@@ -473,7 +514,7 @@ export const WINTER = linearApron({
   profile: { jobs: "bpld", some: { f: 0.75, c: 0.55 }, sizes: "SMM", airlines: ["norrvik", "kiteline", "fenwick", "aldera"], allow: 76, cargo: 0, specials: false },
 });
 
-export const CITY = linearApron({
+export const CITY = make({
   id: "city",
   name: "Aldera City",
   code: "ALC",
@@ -486,7 +527,7 @@ export const CITY = linearApron({
   profile: { jobs: "bpl", some: { f: 0.8, c: 0.65 }, sizes: "SMMML", airlines: ["aldera", "kiteline", "fenwick", "brightwater", "solmar"], allow: 66, cargo: 0, specials: true },
 });
 
-export const NIGHT = linearApron({
+export const NIGHT = make({
   id: "night",
   name: "Port Corvane",
   code: "PCV",
@@ -498,7 +539,7 @@ export const NIGHT = linearApron({
   profile: { jobs: "g", some: { f: 0.8 }, sizes: "MML", airlines: ["corvane", "fenwick"], allow: 54, cargo: 1, specials: false },
 });
 
-export const COAST = linearApron({
+export const COAST = make({
   id: "coast",
   name: "Halden International",
   code: "HDI",
@@ -512,7 +553,38 @@ export const COAST = linearApron({
 });
 
 export const AIRPORT_LIST: AirportDef[] = [ISLAND, COUNTRY, WINTER, CITY, NIGHT, COAST];
-export const AIRPORTS: Record<string, AirportDef> = Object.fromEntries(AIRPORT_LIST.map((a) => [a.id, a]));
+
+/**
+ * Meridian International, the co-op airport: it is built with more gates the more players share
+ * it (2, 3 or 4). Each size is its own layout, "hub2" to "hub4".
+ */
+export const HUB_SIZES: Record<number, string> = { 2: "MMSMLLL", 3: "MMMSMLLLL", 4: "MMMMSMLLLLL" };
+export const hubId = (players: number) => `hub${Math.min(4, Math.max(2, Math.round(players)))}`;
+export const isHub = (airport: string) => /^hub\d$/.test(airport);
+export const HUBS: AirportDef[] = [2, 3, 4].map((n) => {
+  const sizes = HUB_SIZES[n];
+  const mid = (sizes.length - 1) / 2;
+  // Gates open from the middle outwards (all are open in co-op; the order matters for the camera).
+  const open = [...sizes].map((_, i) => i).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid) || a - b);
+  return linearApron({
+    id: `hub${n}`,
+    name: "Meridian International",
+    code: "MRD",
+    theme: "desert",
+    sizes,
+    open,
+    pref: { [sizes.indexOf("L")]: "aldera", [sizes.indexOf("L") + 1]: "aldera", 2: "kiteline" },
+    vehicles: ["bags", "loader", "fuel", "catering", "clean", "mech", "tug"],
+    jobs: ["bags", "cargo", "fuel", "catering", "pax", "clean", "repair", "pushback"],
+    profile: { jobs: "bpl", some: { f: 0.8, c: 0.7 }, sizes: "SMMML", airlines: ["aldera", "kiteline", "fenwick", "brightwater", "solmar", "norrvik"], allow: 70 + 4 * (n - 2), cargo: 0.12, specials: true },
+    twin: true,
+    slots: 7,
+  });
+});
+/** Co-op versions of the campaign airports ("island-co" and so on): the same, with a take-off runway added. */
+export const coopId = (airport: string) => `${airport}-co`;
+export const COOP_VERSIONS: AirportDef[] = AIRPORT_LIST.map((a) => linearApron({ ...SPECS[a.id], id: coopId(a.id), twin: true }));
+export const AIRPORTS: Record<string, AirportDef> = Object.fromEntries([...AIRPORT_LIST, ...HUBS, ...COOP_VERSIONS].map((a) => [a.id, a]));
 
 // ---------------------------------------------------------------------------------------------
 // Shortest ways along the service roads.

@@ -16,9 +16,9 @@ describe("what Toki is told about the game", () => {
     }
   });
 
-  it("has a high-score list for every airport and both endless shifts", () => {
+  it("has a high-score list for every airport, both endless shifts and co-op", () => {
     const ids = toki.boards.map((b) => b.id);
-    expect(ids).toEqual(["", "own", ...AIRPORT_LIST.map((a) => a.id)]);
+    expect(ids).toEqual(["", "own", ...AIRPORT_LIST.map((a) => a.id), "coop"]);
     expect(toki.boards.length - 1).toBeLessThanOrEqual(10);
     for (const b of toki.boards) expect(b.name.length).toBeLessThanOrEqual(40);
   });

@@ -71,12 +71,24 @@ export function genWave(rnd: () => number, o: WaveOpts): FlightSpec[] {
 export type Traffic = "light" | "normal" | "heavy";
 
 /** One wave of an endless shift or of free play, in the airport's own mix. Later waves are bigger and denser. */
-export function profileWave(rnd: () => number, def: AirportDef, wave: number, start: number, openGates: number, jobs: string[] | null, traffic: Traffic = "normal"): FlightSpec[] {
+export function profileWave(
+  rnd: () => number,
+  def: AirportDef,
+  wave: number,
+  start: number,
+  openGates: number,
+  jobs: string[] | null,
+  traffic: Traffic = "normal",
+  /** Co-op: waves have this many times as many planes (for big airports shared by several players). */
+  scale = 1,
+  /** Co-op: planes this many times further apart. */
+  spread = 1,
+): FlightSpec[] {
   const p = def.profile;
   const pace = traffic === "light" ? 1.35 : traffic === "heavy" ? 0.8 : 1;
-  const n = Math.min(4 + wave, 16);
+  const n = Math.round(Math.min(4 + wave, 16) * scale);
   // Roughly: a gate turns a plane round in about the allowed time; later waves squeeze that.
-  const gap = Math.max(5, ((p.allow * 0.62) / Math.max(openGates, 1)) * pace * Math.max(0.55, 1 - wave * 0.045));
+  const gap = Math.max(5, ((p.allow * 0.62) / Math.max(openGates, 1)) * pace * spread * Math.max(0.55, 1 - wave * 0.045));
   const keep = (letters: string) => (jobs ? [...letters].filter((l) => jobs.includes(l)).join("") : letters);
   const some: Record<string, number> = {};
   for (const [l, share] of Object.entries(p.some)) if (!jobs || jobs.includes(l)) some[l] = share;
