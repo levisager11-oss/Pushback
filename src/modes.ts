@@ -103,8 +103,11 @@ export function dailyShift(day: number): ShiftDef {
   const rnd = seeded(seed);
   let start = 3;
   const flights: FlightSpec[] = [];
+  // A little more room than the endless shift: it should be a fair five minutes, won on points.
+  shift.allow += 6;
+  shift.kit.gates = Math.min(def.gates.length, shift.kit.gates + 1);
   for (let w = 0; w < 3; w++) {
-    const wave = profileWave(rnd, def, w + 1, start, shift.kit.gates, null, "normal");
+    const wave = profileWave(rnd, def, w, start, shift.kit.gates, null, "light");
     flights.push(...wave);
     start = Math.max(...wave.map((f) => f.at)) + 38;
   }
