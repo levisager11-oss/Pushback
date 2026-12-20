@@ -102,7 +102,9 @@ export class Game implements HudHost {
     this.state = opts.resume ? upgradeState(opts.resume) : createSim(opts.shift, { ...opts.sim, endless: opts.mode === "endless" || opts.mode === "endlessOwn" });
     if (this.state.endless && !this.state.flights.length) nextWave(this.state, 4);
     // For testing co-op on the dev server: ?bot=1 lets a bot play the host's side (its orders reach the others with the state).
-    this.bot = this.demo ? newBot(0.9) : opts.net && import.meta.env.DEV && new URLSearchParams(location.search).has("bot") ? newBot(0.5) : null;
+    // On the dev server, ?autoplay=1 lets a test player run any shift (for checking and for pictures of the game).
+    const dev = import.meta.env.DEV ? new URLSearchParams(location.search) : null;
+    this.bot = this.demo ? newBot(0.9) : dev && ((opts.net && dev.has("bot")) || dev.has("autoplay")) ? newBot(0.5) : null;
     if (this.demo && this.bot && !opts.resume) {
       // Start the demo in the middle of the action.
       const ev: Ev[] = [];

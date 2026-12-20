@@ -28,7 +28,7 @@ const toki = {
   ],
   cover_image: "toki/cover.jpg",
   // Toki takes at most four screenshots; with more, it rejects the whole update of the game's page.
-  screenshots: ["toki/shot-1.jpg", "toki/shot-3.jpg", "toki/shot-5.jpg", "toki/shot-6.jpg"],
+  screenshots: ["toki/shot-strip.jpg", "toki/shot-peak.jpg", "toki/shot-freight.jpg", "toki/shot-mega.jpg"],
   score_order: "high",
   score_format: "points",
   // Co-op rooms that friends join with a code (?room=CODE in invite links).
