@@ -1,26 +1,33 @@
 import type { Pt } from "./geom";
 
 export type Size = "S" | "M" | "L";
-export type JobType = "bags" | "cargo" | "fuel" | "catering" | "pax" | "clean" | "repair" | "deice" | "pushback";
-export type VehicleType = "bags" | "loader" | "fuel" | "catering" | "clean" | "mech" | "deice" | "tug";
+/**
+ * Jobs at the stand. "uld" is bringing and loading the outgoing containers of a freighter (after the
+ * loader has unloaded it); "bus" replaces "pax" at a remote stand, where passengers ride a bus.
+ */
+export type JobType = "bags" | "cargo" | "uld" | "fuel" | "catering" | "pax" | "bus" | "clean" | "repair" | "deice" | "pushback";
+/** "dolly" is the container train, "plough" clears snow off the runway (it has no job at a stand). */
+export type VehicleType = "bags" | "loader" | "dolly" | "fuel" | "catering" | "bus" | "clean" | "mech" | "deice" | "tug" | "plough";
 
 /** The order jobs are shown in. Pushback always comes last. */
-export const JOB_ORDER: JobType[] = ["bags", "cargo", "fuel", "catering", "pax", "clean", "repair", "deice", "pushback"];
-export const VEHICLE_TYPES: VehicleType[] = ["bags", "loader", "fuel", "catering", "clean", "mech", "deice", "tug"];
+export const JOB_ORDER: JobType[] = ["bags", "cargo", "uld", "fuel", "catering", "pax", "bus", "clean", "repair", "deice", "pushback"];
+export const VEHICLE_TYPES: VehicleType[] = ["bags", "loader", "dolly", "fuel", "catering", "bus", "clean", "mech", "deice", "tug", "plough"];
 /** Which vehicle does a job. Passengers need none: they walk. */
 export const VEHICLE_FOR: Record<JobType, VehicleType | null> = {
   bags: "bags",
   cargo: "loader",
+  uld: "dolly",
   fuel: "fuel",
   catering: "catering",
   pax: null,
+  bus: "bus",
   clean: "clean",
   repair: "mech",
   deice: "deice",
   pushback: "tug",
 };
-/** Letters used in shift lists: which jobs a flight needs. */
-export const JOB_LETTER: Record<string, JobType> = { b: "bags", g: "cargo", f: "fuel", c: "catering", p: "pax", l: "clean", r: "repair", d: "deice" };
+/** Letters used in shift lists: which jobs a flight needs. ("bus" is never listed: a remote stand turns "pax" into it.) */
+export const JOB_LETTER: Record<string, JobType> = { b: "bags", g: "cargo", k: "uld", f: "fuel", c: "catering", p: "pax", l: "clean", r: "repair", d: "deice" };
 
 export type JobState = "todo" | "queued" | "enroute" | "ready" | "working" | "done";
 
@@ -189,10 +196,29 @@ export interface ShiftDef {
   /** Which hints the coach gives in this shift. */
   coach: string;
   seed: number;
+  /** No gusts in this shift (at an airport that has them). */
+  calm?: boolean;
 }
 
 /** A bonus offered between the waves of an endless shift. */
 export type Card = { k: "veh"; type: VehicleType } | { k: "gate" } | { k: "hold" } | { k: "crews" } | { k: "drive" } | { k: "tanks" } | { k: "time" };
+
+/**
+ * What an airport's weather and supplies are doing (only at airports that have them): the island
+ * fuel tank and its ferry, gusts of wind that close the runway, and snow on the runway.
+ */
+export interface Ops {
+  /** Fuel in the island's tank, in truck loads, and when the next ferry docks. */
+  fuel?: number;
+  ferry?: number;
+  /** Next gust: when it starts and ends. */
+  gustAt?: number;
+  gustEnd?: number;
+  /** Snow on the runway, 0 to 1. At 1 the runway is closed until the plough has been. */
+  snow?: number;
+  /** The plough has been called and hasn't started sweeping yet. */
+  plough?: boolean;
+}
 
 export interface State {
   v: 2;
@@ -237,6 +263,8 @@ export interface State {
   pausedFor: number;
   /** Things that happened, for achievements: special flights sent on time, faults fixed, and so on. */
   tally: Record<string, number>;
+  /** Weather and supplies (airports with a ferry, gusts or snow). */
+  ops?: Ops;
   over: "" | "won" | "lost";
 }
 
@@ -253,6 +281,12 @@ export type Ev =
   | { k: "paxOff"; id: number }
   | { k: "fault"; id: number }
   | { k: "deiceExpired"; id: number }
+  | { k: "ferry" }
+  | { k: "gustSoon" }
+  | { k: "gust" }
+  | { k: "snowed" }
+  | { k: "sweep" }
+  | { k: "ploughed" }
   | { k: "ready"; id: number }
   | { k: "offBlock"; id: number; early: number; pts: number; mult: number }
   | { k: "takeoff"; id: number }

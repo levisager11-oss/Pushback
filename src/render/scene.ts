@@ -2,7 +2,7 @@
 
 import { PLANE, type AirportDef, type Theme } from "../sim/airport";
 import { angDiff, clamp, lerp, spline, type Pt } from "../sim/geom";
-import { AIRLINES, VEH, canAssign, flightPose, prereqOk, serviceDone, type Pose } from "../sim/sim";
+import { AIRLINES, VEH, canAssign, flightPose, gusting, prereqOk, runwayShut, serviceDone, type Pose } from "../sim/sim";
 import type { Flight, JobType, State, Vehicle } from "../sim/types";
 
 /** A teammate's pick in co-op. */
@@ -23,7 +23,7 @@ export interface Floater {
   big: boolean;
 }
 
-export type Hit = { k: "flight"; id: number } | { k: "gate"; id: number } | null;
+export type Hit = { k: "flight"; id: number } | { k: "gate"; id: number } | { k: "runway" } | null;
 
 const C = {
   foam: "rgba(255,255,255,.55)",
@@ -64,7 +64,19 @@ const LOOK: Record<Theme, Look> = {
   night: { bgTop: "#cfd6de", bgBot: "#c2cad4", ground: "#c8d0d8", apron: "#e2e6ea", apronEdge: "#bec6cf", taxi: "#96a1ad", runway: "#454f5a", shoulder: "#b4bdc7", road: "#c6cdd4", roof: "#e0a526", tree: "#5aa867", treeDark: "#418a4f", night: true },
   desert: { bgTop: "#f0dcab", bgBot: "#e6cd95", ground: "#ead3a0", apron: "#ecebe6", apronEdge: "#d6d1c3", taxi: "#a6a59c", runway: "#4e555c", shoulder: "#dcc58e", road: "#d3d0c6", roof: "#e86a3a", tree: "#5aa36a", treeDark: "#428651", night: false },
   coast: { bgTop: "#bfe0a0", bgBot: "#a9d58e", ground: "#b4da98", apron: "#e6e9ea", apronEdge: "#cbd2d6", taxi: "#9aa5af", runway: "#49545f", shoulder: "#cfd9b0", road: "#cad1d6", roof: "#1fa3a3", tree: "#4fa560", treeDark: "#3a874a", night: false },
+  rock: { bgTop: "#5fa8c4", bgBot: "#3f8db0", ground: "#a7c78e", apron: "#e1e5e8", apronEdge: "#c9cfd4", taxi: "#98a3ad", runway: "#4a5560", shoulder: "#cdc6ae", road: "#c7ced4", roof: "#ec4899", tree: "#5e9e63", treeDark: "#467d4b", night: false },
+  peak: { bgTop: "#eef3f8", bgBot: "#dfe7ef", ground: "#edf2f7", apron: "#d8e0e8", apronEdge: "#c0cbd6", taxi: "#909eae", runway: "#45525f", shoulder: "#f7fafc", road: "#bfc9d3", roof: "#0e7490", tree: "#3d7a63", treeDark: "#2c5f4c", night: false },
+  freight: { bgTop: "#c6ced8", bgBot: "#b8c1cc", ground: "#c2cad3", apron: "#dfe3e8", apronEdge: "#bac3cc", taxi: "#939eab", runway: "#434d58", shoulder: "#aeb8c3", road: "#c3cad2", roof: "#65a30d", tree: "#5aa867", treeDark: "#418a4f", night: true },
+  mega: { bgTop: "#cbdcc0", bgBot: "#bcd2ae", ground: "#c4d6b6", apron: "#e7e9eb", apronEdge: "#c8ced4", taxi: "#99a4ae", runway: "#47525d", shoulder: "#c7d1b6", road: "#cad0d5", roof: "#1e3a8a", tree: "#51a061", treeDark: "#3b8249", night: false },
 };
+
+/** How dark it is: the night airports all the time, the mountain as its short day ends. */
+export function darkness(def: AirportDef, state: State): number {
+  if (LOOK[def.theme].night) return 1;
+  if (!def.dusk) return 0;
+  const k = clamp((state.t - 50) / 230, 0, 1);
+  return k * k * (3 - 2 * k) * 0.85;
+}
 
 export class Scene {
   readonly canvas: HTMLCanvasElement;
@@ -354,6 +366,8 @@ export class Scene {
     }
     if (best) return best;
     const wp = this.toWorld(sx, sy);
+    const rw = this.def.runway;
+    if (this.def.snow && wp.x > rw.x1 && wp.x < rw.x2 && Math.abs(wp.y - rw.y) < rw.w / 2 + 20) return { k: "runway" };
     for (const g of this.def.gates) {
       if (!state.gates[g.id].open) continue;
       const c = this.def.stand(g.id, g.size);
@@ -394,6 +408,7 @@ export class Scene {
     ctx.scale(z, z);
     ctx.translate(-this.cam.x, -this.cam.y);
     this.drawGround(ctx, look, state, sel, time);
+    if (state.ops) this.drawOps(ctx, state, time);
 
     const selFlight = sel >= 0 ? state.flights[sel] : null;
     const poses = new Map<number, Pose>();
@@ -494,7 +509,9 @@ export class Scene {
       const engines = f.st !== "atGate" || f.readyAt > 0;
       drawPlane(ctx, f.size, p.x, p.y, p.a, p.alt, AIRLINES[f.airline].color, time, engines);
     }
-    if (look.night) this.drawNight(ctx, state, poses, time);
+    if (state.ops) this.drawWeather(ctx, state, time);
+    const dark = darkness(def, state);
+    if (dark > 0) this.drawNight(ctx, state, poses, time, dark);
     ctx.restore();
 
     this.drawHold(ctx, state, sel, time);
@@ -546,7 +563,7 @@ export class Scene {
     const rw = def.runway;
     const shadow = "rgba(20,40,60,.16)";
 
-    if (def.theme === "island") {
+    if (def.theme === "island" || def.theme === "rock") {
       const { land, grass } = this.land();
       // Sea: slow wave marks.
       ctx.strokeStyle = "rgba(255,255,255,.28)";
@@ -566,7 +583,7 @@ export class Scene {
       ctx.strokeStyle = C.foam;
       ctx.lineWidth = 26 + Math.sin(time * 0.9) * 4;
       ctx.stroke(land);
-      ctx.fillStyle = "#f6e7c1";
+      ctx.fillStyle = def.theme === "rock" ? "#d3cdbf" : "#f6e7c1";
       ctx.fill(land);
       ctx.fillStyle = look.ground;
       ctx.fill(grass);
@@ -583,7 +600,39 @@ export class Scene {
 
     // Things on the ground around the airport.
     for (const d of def.decor) {
-      if (d.k === "field") {
+      if (d.k === "peak") {
+        // A snowy mountain seen from above: a dark ridge with a white cap and a shaded side.
+        ctx.fillStyle = "#b9c6d3";
+        ctx.beginPath();
+        ctx.moveTo(d.x - d.w / 2, d.y + d.h / 2);
+        ctx.lineTo(d.x - d.w * 0.08, d.y - d.h / 2);
+        ctx.lineTo(d.x + d.w / 2, d.y + d.h / 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "#97a7b8";
+        ctx.beginPath();
+        ctx.moveTo(d.x - d.w * 0.08, d.y - d.h / 2);
+        ctx.lineTo(d.x + d.w / 2, d.y + d.h / 2);
+        ctx.lineTo(d.x + d.w * 0.12, d.y + d.h / 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.moveTo(d.x - d.w * 0.08, d.y - d.h / 2);
+        ctx.lineTo(d.x - d.w * 0.26, d.y - d.h * 0.08);
+        ctx.lineTo(d.x - d.w * 0.12, d.y - d.h * 0.14);
+        ctx.lineTo(d.x - d.w * 0.02, d.y - d.h * 0.02);
+        ctx.lineTo(d.x + d.w * 0.12, d.y - d.h * 0.12);
+        ctx.closePath();
+        ctx.fill();
+      } else if (d.k === "pier") {
+        ctx.fillStyle = "rgba(20,40,60,.18)";
+        ctx.fillRect(d.x - d.len + 4, d.y - 7, d.len, 18);
+        ctx.fillStyle = "#b08a5f";
+        ctx.fillRect(d.x - d.len, d.y - 10, d.len, 18);
+        ctx.fillStyle = "#8c6a44";
+        for (let k = d.x - d.len + 6; k < d.x; k += 12) ctx.fillRect(k, d.y - 10, 2, 18);
+      } else if (d.k === "field") {
         ctx.save();
         ctx.translate(d.x, d.y);
         ctx.rotate(d.a);
@@ -876,6 +925,47 @@ export class Scene {
           ctx.stroke();
         }
         ctx.lineCap = "butt";
+      } else if (d.k === "rock") {
+        ctx.fillStyle = shadow;
+        ctx.beginPath();
+        ctx.ellipse(d.x + 4, d.y + 6, d.r * 1.1, d.r * 0.85, 0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#9aa3ab";
+        ctx.beginPath();
+        ctx.ellipse(d.x, d.y, d.r * 1.1, d.r * 0.85, 0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#c3c9cf";
+        ctx.beginPath();
+        ctx.ellipse(d.x - d.r * 0.25, d.y - d.r * 0.22, d.r * 0.6, d.r * 0.42, 0.4, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (d.k === "stack") {
+        // Containers stacked in a yard, in a few liveries.
+        const cw = 34;
+        const ch = 14;
+        ctx.save();
+        ctx.translate(d.x, d.y);
+        ctx.rotate(d.a);
+        ctx.fillStyle = shadow;
+        ctx.fillRect(5, 7, d.cols * cw, d.rows * ch);
+        const cols = ["#c2410c", "#2563eb", "#65a30d", "#e0a526", "#64748b", "#be185d"];
+        for (let i = 0; i < d.cols; i++)
+          for (let j = 0; j < d.rows; j++) {
+            ctx.fillStyle = cols[(i * 7 + j * 3 + Math.round(d.x)) % cols.length];
+            ctx.fillRect(i * cw + 1, j * ch + 1, cw - 2, ch - 2);
+            ctx.fillStyle = "rgba(0,0,0,.14)";
+            for (let k = 6; k < cw - 2; k += 6) ctx.fillRect(i * cw + k, j * ch + 1, 1.200, ch - 2);
+          }
+        ctx.restore();
+      } else if (d.k === "crane") {
+        ctx.fillStyle = shadow;
+        ctx.fillRect(d.x - 52, d.y + 8, 112, 22);
+        ctx.fillStyle = "#e0a526";
+        ctx.fillRect(d.x - 56, d.y, 112, 14);
+        ctx.fillStyle = "#b7841a";
+        ctx.fillRect(d.x - 56, d.y - 6, 12, 26);
+        ctx.fillRect(d.x + 44, d.y - 6, 12, 26);
+        ctx.fillStyle = "#3b4a5e";
+        ctx.fillRect(d.x - 10, d.y + 2, 20, 10);
       } else if (d.k === "building") {
         ctx.fillStyle = shadow;
         ctx.beginPath();
@@ -981,11 +1071,152 @@ export class Scene {
     }
   }
 
+  /** On the ground: snow on the runway, the runway closed, the island's fuel tank and its ferry. */
+  private drawOps(ctx: CanvasRenderingContext2D, state: State, time: number): void {
+    const def = this.def;
+    const o = state.ops!;
+    const rw = def.runway;
+    if (o.snow !== undefined) {
+      // Snow lies on the runway; behind a sweeping plough it is gone.
+      const plough = state.vehicles.find((v) => v.type === "plough" && v.st === "working");
+      const x1 = plough ? Math.max(rw.x1, plough.x - 20) : rw.x1;
+      if (o.snow > 0.02 && x1 < rw.x2) {
+        ctx.fillStyle = `rgba(250,252,255,${0.1 + 0.78 * o.snow})`;
+        ctx.beginPath();
+        ctx.roundRect(x1, rw.y - rw.w / 2, rw.x2 - x1, rw.w, 8);
+        ctx.fill();
+      }
+      if (plough) {
+        // A spray of snow thrown off to the side of the blade.
+        ctx.fillStyle = "rgba(255,255,255,.85)";
+        for (let i = 0; i < 7; i++) {
+          const k = (time * 3 + i / 7) % 1;
+          ctx.beginPath();
+          ctx.arc(plough.x + 12 - k * 20, plough.y - rw.w / 2 - k * 26 + Math.sin(i * 9) * 6, 3 + k * 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+    if (runwayShut(state, false)) {
+      // Closed: big crosses at both ends of the runway.
+      ctx.strokeStyle = "rgba(229,72,77,.9)";
+      ctx.lineWidth = 7;
+      ctx.lineCap = "round";
+      for (const x of [rw.x1 + 120, rw.x2 - 120]) {
+        ctx.beginPath();
+        ctx.moveTo(x - 18, rw.y - 18);
+        ctx.lineTo(x + 18, rw.y + 18);
+        ctx.moveTo(x + 18, rw.y - 18);
+        ctx.lineTo(x - 18, rw.y + 18);
+        ctx.stroke();
+      }
+      ctx.lineCap = "butt";
+    }
+    const fer = def.ferry;
+    if (fer && def.dock && o.ferry !== undefined) {
+      // The fuel gauge by the tanks: one block per truck load.
+      const gx = def.roadX1 - 6;
+      const gy = 204;
+      ctx.fillStyle = "rgba(255,255,255,.85)";
+      ctx.beginPath();
+      ctx.roundRect(gx - 4, gy - 4, fer.tank * 16 + 4, 20, 6);
+      ctx.fill();
+      for (let i = 0; i < fer.tank; i++) {
+        ctx.fillStyle = i < (o.fuel ?? 0) ? JOB_COLOR.fuel : "rgba(20,33,61,.15)";
+        ctx.beginPath();
+        ctx.roundRect(gx + i * 16, gy, 12, 12, 3);
+        ctx.fill();
+      }
+      // The ferry: sails in before it is due, ties up for a while, then leaves.
+      const last = o.ferry - fer.every;
+      const t = state.t;
+      let x = NaN;
+      const dock = def.dock.x;
+      if (t >= o.ferry - 16) x = dock - ((o.ferry - t) / 16) * 700;
+      else if (t >= last && t < last + 8) x = dock;
+      else if (t >= last + 8 && t < last + 24) x = dock - ((t - last - 8) / 16) * 700;
+      if (!Number.isNaN(x)) {
+        const y = def.dock.y + Math.sin(time * 1.3) * 1.500;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.fillStyle = "rgba(255,255,255,.4)";
+        ctx.beginPath();
+        ctx.moveTo(-58, -8);
+        ctx.lineTo(-90, 0);
+        ctx.lineTo(-58, 8);
+        ctx.fill();
+        ctx.fillStyle = "#fff";
+        ctx.beginPath();
+        ctx.moveTo(34, 0);
+        ctx.quadraticCurveTo(26, -15, 6, -15);
+        ctx.lineTo(-58, -13);
+        ctx.lineTo(-58, 13);
+        ctx.lineTo(6, 15);
+        ctx.quadraticCurveTo(26, 15, 34, 0);
+        ctx.fill();
+        ctx.fillStyle = JOB_COLOR.fuel;
+        for (const tx of [-44, -26, -8]) {
+          ctx.beginPath();
+          ctx.arc(tx, 0, 7.500, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = "#3b4a5e";
+        ctx.beginPath();
+        ctx.roundRect(10, -8, 14, 16, 3);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    // Remote stands: a bus stop sign by each.
+    for (const g of def.gates) {
+      if (!g.remote || !state.gates[g.id].open) continue;
+      const x = g.x + PLANE[g.size].span / 2 - 4;
+      const y = g.noseY + 4;
+      ctx.fillStyle = JOB_COLOR.bus;
+      ctx.beginPath();
+      ctx.arc(x, y, 13, 0, Math.PI * 2);
+      ctx.fill();
+      drawIcon(ctx, "bus", x, y, 15, "#fff");
+    }
+  }
+
+  /** In the air: snow falling at the mountain, gusts blowing across the island. */
+  private drawWeather(ctx: CanvasRenderingContext2D, state: State, time: number): void {
+    const def = this.def;
+    const { w: W, h: H } = def.world;
+    if (state.ops!.snow !== undefined) {
+      ctx.fillStyle = "rgba(255,255,255,.8)";
+      for (let i = 0; i < 90; i++) {
+        const x = ((i * 397 + time * (14 + (i % 5) * 3)) % (W + 400)) - 200 + Math.sin(time + i) * 12;
+        const y = ((i * 263 + time * (40 + (i % 7) * 6)) % (H + 400)) - 200;
+        ctx.beginPath();
+        ctx.arc(x, y, 1.6 + (i % 3) * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (gusting(state)) {
+      ctx.strokeStyle = "rgba(255,255,255,.55)";
+      ctx.lineWidth = 3;
+      ctx.lineCap = "round";
+      for (let i = 0; i < 40; i++) {
+        const len = 60 + (i % 4) * 30;
+        const x = ((i * 331 + time * 900) % (W + 800)) - 400;
+        const y = ((i * 173) % (H + 200)) - 100 + Math.sin(time * 3 + i) * 10;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.quadraticCurveTo(x + len * 0.5, y - 8, x + len, y);
+        ctx.stroke();
+      }
+      ctx.lineCap = "butt";
+    }
+  }
+
   /** Night: everything goes dark blue, then the lights come on. */
-  private drawNight(ctx: CanvasRenderingContext2D, state: State, poses: Map<number, Pose>, time: number): void {
+  private drawNight(ctx: CanvasRenderingContext2D, state: State, poses: Map<number, Pose>, time: number, dark = 1): void {
     const def = this.def;
     const rw = def.runway;
     ctx.save();
+    ctx.globalAlpha = dark;
     ctx.globalCompositeOperation = "multiply";
     ctx.fillStyle = "#3a4a78";
     ctx.fillRect(-1500, -1200, def.world.w + 3000, def.world.h + 2400);
@@ -1005,6 +1236,9 @@ export class Scene {
     }
     for (let x = def.roadX1; x <= def.roadX2; x += 170) glow(x, def.roadY - 20, 120, "rgba(255,226,170,.4)");
     ctx.restore();
+    if (dark < 0.35) return;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, (dark - 0.35) / 0.3);
     // Runway and taxiway lights.
     ctx.fillStyle = "#fff6d8";
     for (let x = rw.x1 + 20; x < rw.x2; x += 70) {
@@ -1045,12 +1279,13 @@ export class Scene {
     // Headlights.
     ctx.fillStyle = "rgba(255,240,180,.9)";
     for (const v of state.vehicles) {
-      if (v.st !== "toJob" && v.st !== "toDepot" && v.st !== "pushing") continue;
+      if (v.st !== "toJob" && v.st !== "toDepot" && v.st !== "pushing" && !(v.type === "plough" && v.st === "working")) continue;
       const a = this.vAng.get(v.id) ?? v.a;
       ctx.beginPath();
       ctx.arc(v.x + Math.cos(a) * 20, v.y + Math.sin(a) * 20, 4.500, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
   }
 
   /** The holding pattern: an oval track with the waiting planes going round it. */
@@ -1215,7 +1450,9 @@ export class Scene {
       jobs.forEach((job, i) => {
         const x = dotsX + (i - (n - 1) / 2) * step;
         const col = JOB_COLOR[job.type];
-        const locked = job.st === "todo" && ((job.type === "pushback" && !ready) || (job.type === "pax" && (job.phase === 0 || !prereqOk(f, "pax"))));
+        const locked =
+          job.st === "todo" &&
+          ((job.type === "pushback" && !ready) || (job.type === "pax" && (job.phase === 0 || !prereqOk(f, "pax"))) || (job.type === "bus" && !prereqOk(f, "bus")));
         ctx.beginPath();
         ctx.arc(x, y, pr, 0, Math.PI * 2);
         if (job.st === "done") {

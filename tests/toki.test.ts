@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { ACHIEVEMENTS } from "../src/achievements";
-import { AIRPORT_LIST } from "../src/sim/airport";
+import { AIRPORT_LIST, FIRST_SIX } from "../src/sim/airport";
 import { SHIFTS } from "../src/sim/shifts";
 import { T } from "../src/strings";
+import { DE } from "../src/strings-de";
 import toki from "../toki.json";
 
 describe("what Toki is told about the game", () => {
@@ -13,14 +14,17 @@ describe("what Toki is told about the game", () => {
       expect(a.id).toMatch(/^[a-z0-9_.-]{1,32}$/);
       expect(a.name.length).toBeLessThanOrEqual(40);
       expect(a.description.length).toBeLessThanOrEqual(120);
+      expect(a.name_de.length).toBeLessThanOrEqual(40);
+      expect(a.description_de.length).toBeLessThanOrEqual(120);
     }
   });
 
-  it("has a high-score list for every airport, both endless shifts and co-op", () => {
+  it("keeps every list it had, and adds one for the new airports and a daily list", () => {
     const ids = toki.boards.map((b) => b.id);
-    expect(ids).toEqual(["", "own", ...AIRPORT_LIST.map((a) => a.id), "coop"]);
+    expect(ids).toEqual(["", "own", ...FIRST_SIX, "coop", "frontier", "daily"]);
     expect(toki.boards.length - 1).toBeLessThanOrEqual(10);
     for (const b of toki.boards) expect(b.name.length).toBeLessThanOrEqual(40);
+    expect(toki.boards.find((b) => b.id === "daily")?.day_list).toBe(true);
   });
 });
 
@@ -44,5 +48,16 @@ describe("texts", () => {
     for (const s of SHIFTS) expect(T.brief[s.id], s.id).toBeTruthy();
     for (const a of AIRPORT_LIST) expect(T.airports[a.id], a.id).toBeTruthy();
     for (const list of Object.values(T.news)) for (const k of list) expect(T.newText[k], k).toBeTruthy();
+  });
+
+  it("every text is there in German too", () => {
+    for (const s of SHIFTS) {
+      expect(DE.brief[s.id], s.id).toBeTruthy();
+      expect(DE.names[s.name], s.name).toBeTruthy();
+    }
+    for (const a of AIRPORT_LIST) expect(DE.airports[a.id], a.id).toBeTruthy();
+    for (const list of Object.values(DE.news)) for (const k of list) expect(DE.newText[k], k).toBeTruthy();
+    for (const a of ACHIEVEMENTS) expect(DE.badges[a.id], a.id).toBeTruthy();
+    expect(Object.keys(DE.coach).sort()).toEqual(Object.keys(T.coach).sort());
   });
 });

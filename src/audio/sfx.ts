@@ -11,9 +11,9 @@ let on = true;
 let vol = { music: 0.6, sfx: 0.8, voice: 0.8 };
 
 const FILES = {
-  sfx: ["takeoff", "landing", "ontime", "late", "diverted", "win", "lose", "arrive", "fault", "ready", "spray"],
+  sfx: ["takeoff", "landing", "ontime", "late", "diverted", "win", "lose", "arrive", "fault", "ready", "spray", "ferry", "gust", "plough"],
   music: ["menu", "calm", "busy"],
-  voice: ["arrive1", "arrive2", "arrive3", "cleared1", "cleared2", "ready1", "ready2", "ready3", "push1", "push2", "takeoff1", "takeoff2", "late1", "late2", "diverted1", "holdfull1", "fault1", "vip1", "med1"],
+  voice: ["arrive1", "arrive2", "arrive3", "cleared1", "cleared2", "ready1", "ready2", "ready3", "push1", "push2", "takeoff1", "takeoff2", "late1", "late2", "diverted1", "holdfull1", "fault1", "vip1", "med1", "gust1", "snow1", "plough1"],
 } as const;
 
 const buffers = new Map<string, AudioBuffer>();
@@ -183,6 +183,9 @@ export const sfx = {
   takeoff: rec("takeoff", 0.4, () => noise(0, 1.600, 300, 1400, 0.06)),
   landed: rec("landing", 0.4, () => noise(0, 0.8, 1200, 300, 0.05)),
   spray: rec("spray", 0.5, () => noise(0, 0.8, 3000, 5000, 0.06)),
+  ferry: rec("ferry", 0.55, () => [0, 0.55].forEach((at) => tone(196, at, 0.42, "sawtooth", 0.07))),
+  gust: rec("gust", 0.5, () => noise(0, 2.400, 300, 1500, 0.07)),
+  plough: rec("plough", 0.5, () => noise(0, 1.800, 700, 250, 0.08)),
   win: rec("win", 0.9, () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, i * 0.09, 0.3, "triangle", 0.18))),
   lose: rec("lose", 0.9, () => [392, 330, 262, 196].forEach((f, i) => tone(f, i * 0.16, 0.36, "sawtooth", 0.09))),
 };

@@ -1,20 +1,21 @@
 {
   "title": "Pushback",
   "slug": "pushback",
-  "description": "Run the ground crew of a busy airport. Give every arriving plane a gate, send out fuel, baggage, catering and cleaning crews, and call the tug before the clock runs out. Six airports, 40 shifts, an endless shift, free play, and co-op for up to four players on one airport.",
-  "description_de": "Leite die Bodencrew eines Flughafens. Gib jedem Flugzeug ein Gate, schick Tankwagen, Gepäck, Catering und Reinigung los und ruf den Schlepper, bevor die Zeit abläuft. Sechs Flughäfen, 40 Schichten, eine Endlos-Schicht, freies Spiel und Koop für bis zu vier Spieler auf einem Flughafen.",
+  "description": "Run the ground crew of a busy airport. Give every arriving plane a gate, send out fuel, baggage, catering and cleaning crews, and call the tug before the clock runs out. 10 airports from a tiny island strip to a mega hub, 61 shifts, a daily shift, an endless shift, free play, and co-op for up to four players on one airport.",
+  "description_de": "Leite die Bodencrew eines Flughafens. Gib jedem Flugzeug ein Gate, schick Tankwagen, Gepäck, Catering und Reinigung los und ruf den Schlepper, bevor die Zeit abläuft. 10 Flughäfen von der winzigen Insel-Piste bis zum Mega-Drehkreuz, 61 Schichten, eine Tagesschicht, eine Endlos-Schicht, freies Spiel und Koop für bis zu vier Spieler auf einem Flughafen.",
   "controls": "Tap or click a plane or a flight card, then a gate or a job. Pinch or scroll to zoom. Space pauses, Tab picks the next plane, the number keys press the buttons.",
   "category": "strategy",
   "engine": "TypeScript",
   "folder": "dist",
-  "version": "1.1",
-  "update_title": "Co-op: run an airport with friends",
+  "version": "2.0",
+  "update_title": "Four new airports and a daily shift",
   "notes": [
-    "Six airports with 40 shifts, from a small island strip to a big international hub",
-    "Endless shift with its own high-score list, and free play",
-    "Co-op: run one airport together with up to three friends, by room code or Toki invite",
-    "Upgrades for your airports, 30 badges to earn",
-    "Music, sound and radio voices"
+    "Four new airports with 21 new shifts: Tern Rock, a tiny island where fuel comes by ferry and gusts shut the runway; Kestrel Peak, deep in the snowy mountains; Gantry Point, a freight port that works through the night; and Twin Crowns, a mega hub with two terminals",
+    "New vehicles to go with them: a snow plough for the runway, container trains for the freighters, and buses out to remote stands",
+    "A daily shift: the same shift for every player each day, at a different airport, with its own high-score list",
+    "The new airports are in endless, free play and co-op too",
+    "Pushback now speaks German: pick the language in the settings",
+    "New players go straight into their first shift"
   ],
   "cover_image": "toki/cover.jpg",
   "screenshots": [
@@ -88,187 +89,262 @@
       "name_de": "Koop endlos, Meridian",
       "score_order": "high",
       "score_format": "points"
+    },
+    {
+      "id": "frontier",
+      "name": "Tern Rock to Twin Crowns shifts",
+      "name_de": "Tern Rock bis Twin Crowns: Schichten",
+      "score_order": "high",
+      "score_format": "points"
+    },
+    {
+      "id": "daily",
+      "name": "Daily shift",
+      "name_de": "Tagesschicht",
+      "score_order": "high",
+      "score_format": "points",
+      "day_list": true
     }
   ],
   "achievements": [
     {
       "id": "first-pushback",
       "name": "First pushback",
+      "name_de": "Erster Pushback",
       "description": "Send your first plane off on time.",
+      "description_de": "Schick dein erstes Flugzeug pünktlich los.",
       "icon": "🛫"
     },
     {
       "id": "three-stars",
       "name": "Spotless shift",
+      "name_de": "Blitzsaubere Schicht",
       "description": "Earn three stars in a shift.",
+      "description_de": "Hol drei Sterne in einer Schicht.",
       "icon": "⭐"
     },
     {
       "id": "ten-perfect",
       "name": "Perfectionist",
+      "name_de": "Perfektionist",
       "description": "Earn three stars in ten shifts.",
+      "description_de": "Hol in zehn Schichten drei Sterne.",
       "icon": "🌟"
     },
     {
       "id": "all-stars",
       "name": "Every star",
-      "description": "Earn all 120 stars.",
+      "name_de": "Jeder Stern",
+      "description": "Earn all 183 stars of the campaign.",
+      "description_de": "Hol alle 183 Sterne der Kampagne.",
       "icon": "💫"
     },
     {
       "id": "streak-10",
       "name": "On a roll",
+      "name_de": "Im Fluss",
       "description": "10 on-time departures in a row.",
+      "description_de": "10 pünktliche Abflüge in Folge.",
       "icon": "🔥"
     },
     {
       "id": "streak-20",
       "name": "Clockwork",
+      "name_de": "Uhrwerk",
       "description": "20 on-time departures in a row.",
+      "description_de": "20 pünktliche Abflüge in Folge.",
       "icon": "⏱️"
     },
     {
       "id": "early-bird",
       "name": "Early bird",
+      "name_de": "Frühaufsteher",
       "description": "Send a plane off 25 seconds early.",
+      "description_de": "Schick ein Flugzeug 25 Sekunden zu früh los.",
       "icon": "🐦"
     },
     {
       "id": "no-pause",
       "name": "Live ops",
+      "name_de": "Live dabei",
       "description": "Pass a shift of 12 or more flights without pausing.",
+      "description_de": "Schaff eine Schicht mit 12 oder mehr Flügen ohne Pause.",
       "icon": "🎧"
     },
     {
       "id": "bonus-5",
       "name": "Extra mile",
+      "name_de": "Extrameile",
       "description": "Reach 5 bonus goals.",
+      "description_de": "Erreiche 5 Bonusziele.",
       "icon": "⚡"
     },
     {
       "id": "bonus-20",
       "name": "Overachiever",
+      "name_de": "Übererfüller",
       "description": "Reach 20 bonus goals.",
+      "description_de": "Erreiche 20 Bonusziele.",
       "icon": "🎯"
     },
     {
       "id": "island-done",
       "name": "Island hopper",
+      "name_de": "Inselhüpfer",
       "description": "Pass every shift at Sola Cay.",
+      "description_de": "Schaff jede Schicht auf Sola Cay.",
       "icon": "🏝️"
     },
     {
       "id": "country-done",
       "name": "Country roads",
+      "name_de": "Landstrassen",
       "description": "Pass every shift at Elm Valley.",
+      "description_de": "Schaff jede Schicht in Elm Valley.",
       "icon": "🌳"
     },
     {
       "id": "winter-done",
       "name": "Snow patrol",
+      "name_de": "Schneepatrouille",
       "description": "Pass every shift at Norrvik.",
+      "description_de": "Schaff jede Schicht in Norrvik.",
       "icon": "❄️"
     },
     {
       "id": "city-done",
       "name": "Big city nights",
+      "name_de": "Nächte in der Grossstadt",
       "description": "Pass every shift at Aldera City.",
+      "description_de": "Schaff jede Schicht in Aldera City.",
       "icon": "🏙️"
     },
     {
       "id": "night-done",
       "name": "Night owl",
+      "name_de": "Nachteule",
       "description": "Pass every shift at Port Corvane.",
+      "description_de": "Schaff jede Schicht in Port Corvane.",
       "icon": "🌙"
     },
     {
       "id": "coast-done",
       "name": "Chief of the ramp",
+      "name_de": "Vorfeld-Profi",
       "description": "Pass every shift at Halden International.",
+      "description_de": "Schaff jede Schicht in Halden International.",
       "icon": "🏆"
     },
     {
       "id": "vip-5",
       "name": "Red carpet",
+      "name_de": "Roter Teppich",
       "description": "Send 5 private jets off on time.",
+      "description_de": "Schick 5 Privatjets pünktlich los.",
       "icon": "🎩"
     },
     {
       "id": "rescue-5",
       "name": "Every second counts",
+      "name_de": "Jede Sekunde zählt",
       "description": "Send 5 rescue flights off on time.",
+      "description_de": "Schick 5 Rettungsflüge pünktlich los.",
       "icon": "🚑"
     },
     {
       "id": "wide-10",
       "name": "Heavy metal",
+      "name_de": "Schweres Gerät",
       "description": "Send 10 wide-body planes off on time.",
+      "description_de": "Schick 10 Grossraumjets pünktlich los.",
       "icon": "🛬"
     },
     {
       "id": "cargo-25",
       "name": "Special delivery",
+      "name_de": "Sonderlieferung",
       "description": "Send 25 cargo flights off on time.",
+      "description_de": "Schick 25 Frachtflüge pünktlich los.",
       "icon": "📦"
     },
     {
       "id": "deice-10",
       "name": "Ice breaker",
+      "name_de": "Eisbrecher",
       "description": "Send 10 de-iced planes off on time.",
+      "description_de": "Schick 10 enteiste Flugzeuge pünktlich los.",
       "icon": "🧊"
     },
     {
       "id": "repair-10",
       "name": "Good as new",
+      "name_de": "Wie neu",
       "description": "Have 10 faults repaired.",
+      "description_de": "Lass 10 Defekte reparieren.",
       "icon": "🔧"
     },
     {
       "id": "home-10",
       "name": "Home advantage",
+      "name_de": "Heimvorteil",
       "description": "Park 10 planes at their airline's own gate and send them off on time.",
+      "description_de": "Park 10 Flugzeuge am eigenen Gate ihrer Airline und schick sie pünktlich los.",
       "icon": "🏠"
     },
     {
       "id": "endless-5",
       "name": "Still standing",
+      "name_de": "Noch da",
       "description": "Reach wave 5 of an endless shift.",
+      "description_de": "Erreiche Welle 5 einer Endlos-Schicht.",
       "icon": "🌊"
     },
     {
       "id": "endless-10",
       "name": "Unbreakable",
+      "name_de": "Unzerbrechlich",
       "description": "Reach wave 10 of an endless shift.",
+      "description_de": "Erreiche Welle 10 einer Endlos-Schicht.",
       "icon": "🗿"
     },
     {
       "id": "endless-10k",
       "name": "High flyer",
+      "name_de": "Überflieger",
       "description": "Score 10,000 points in an endless shift.",
+      "description_de": "Hol 10.000 Punkte in einer Endlos-Schicht.",
       "icon": "🚀"
     },
     {
       "id": "upgrades-10",
       "name": "Investor",
+      "name_de": "Investor",
       "description": "Buy 10 upgrades.",
+      "description_de": "Kauf 10 Upgrades.",
       "icon": "💰"
     },
     {
       "id": "flights-500",
       "name": "Frequent handler",
+      "name_de": "Vielabfertiger",
       "description": "Handle 500 flights.",
+      "description_de": "Fertige 500 Flüge ab.",
       "icon": "✈️"
     },
     {
       "id": "team-player",
       "name": "Team player",
+      "name_de": "Teamplayer",
       "description": "Earn a star in a co-op shift with friends.",
+      "description_de": "Hol einen Stern in einer Koop-Schicht mit Freunden.",
       "icon": "🤝"
     },
     {
       "id": "meridian-crew",
       "name": "Meridian crew",
+      "name_de": "Meridian-Crew",
       "description": "Earn three stars in every co-op shift at Meridian International.",
+      "description_de": "Hol drei Sterne in jeder Koop-Schicht in Meridian International.",
       "icon": "🏜️"
     }
   ]

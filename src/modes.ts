@@ -1,6 +1,6 @@
 // Endless shifts and free play: shifts that are put together while playing instead of written by hand.
 
-import { AIRPORTS, isHub } from "./sim/airport";
+import { AIRPORTS, AIRPORT_LIST, isHub } from "./sim/airport";
 import { profileWave, seeded, type Traffic } from "./sim/gen";
 import { shiftsOf } from "./sim/shifts";
 import { addFlights, addVehicle, openGate, vehicleRoom } from "./sim/sim";
@@ -38,6 +38,8 @@ const openGates = (state: State) => state.gates.filter((g) => g.open).length;
 export function waveScale(airport: string, players: number): number {
   const n = Math.min(4, Math.max(2, Math.round(players)));
   if (isHub(airport)) return AIRPORTS[airport].gates.length / (4.6 + 0.08 * AIRPORTS[airport].gates.length);
+  // A tiny airport has no room for many more planes: the extra hands mostly make it calmer.
+  if (AIRPORTS[airport].gates.length <= 3) return 1 + 0.1 * (n - 1);
   return 1 + 0.25 * (n - 1);
 }
 
@@ -59,7 +61,7 @@ export type { Card } from "./sim/types";
 export function drawCards(state: State): Card[] {
   const def = AIRPORTS[state.airport];
   const pool: Card[] = [];
-  for (const type of Object.keys(def.depot) as VehicleType[]) if (vehicleRoom(state, type) > 0) pool.push({ k: "veh", type });
+  for (const type of Object.keys(def.depot) as VehicleType[]) if (type !== "plough" && vehicleRoom(state, type) > 0) pool.push({ k: "veh", type });
   if (state.gates.some((g) => !g.open)) pool.push({ k: "gate" }, { k: "gate" });
   if (state.holdSlots < 6) pool.push({ k: "hold" });
   pool.push({ k: "crews" }, { k: "drive" }, { k: "time" });
@@ -77,10 +79,42 @@ export function applyCard(state: State, c: Card): void {
   if (c.k === "veh") addVehicle(state, c.type);
   else if (c.k === "gate") openGate(state);
   else if (c.k === "hold") state.holdSlots++;
-  else if (c.k === "crews") for (const j of Object.values(JOB_LETTER) as JobType[]) m.work[j] = (m.work[j] ?? 1) * 1.12;
+  else if (c.k === "crews") for (const j of [...Object.values(JOB_LETTER), "bus"] as JobType[]) m.work[j] = (m.work[j] ?? 1) * 1.12;
   else if (c.k === "drive") m.drive *= 1.1;
   else if (c.k === "tanks") for (const t of ["fuel", "catering", "deice"] as VehicleType[]) m.cap[t] = (m.cap[t] ?? 0) + 1;
   else m.allow += 5;
+}
+
+// ----- The daily shift ------------------------------------------------------------------------------
+
+/** Today's number, counted in days since 1970 (UTC): a new daily shift starts at midnight UTC. */
+export const today = (now = Date.now()) => Math.floor(now / 86400000);
+
+/**
+ * The daily shift: the same for every player on a day. The airport changes every day (all ten in
+ * turn, also ones the player hasn't opened yet: a first look), with the airport's standard kit and
+ * no upgrades, three waves of its usual traffic.
+ */
+export function dailyShift(day: number): ShiftDef {
+  const airport = AIRPORT_LIST[(((day * 7) % AIRPORT_LIST.length) + AIRPORT_LIST.length) % AIRPORT_LIST.length].id;
+  const seed = (day * 7919 + 13) | 0;
+  const shift = shell(`daily-${day}`, airport, baseKit(airport), seed, "Daily shift");
+  const def = AIRPORTS[airport];
+  const rnd = seeded(seed);
+  let start = 3;
+  const flights: FlightSpec[] = [];
+  for (let w = 0; w < 3; w++) {
+    const wave = profileWave(rnd, def, w + 1, start, shift.kit.gates, null, "normal");
+    flights.push(...wave);
+    start = Math.max(...wave.map((f) => f.at)) + 38;
+  }
+  shift.flights = flights;
+  shift.star2 = Math.round(flights.length * 0.7);
+  shift.star3 = flights.length;
+  shift.bonus = { k: "streak", n: Math.round(flights.length * 0.6) };
+  // The airport's first lessons, for players who haven't been there yet.
+  shift.coach = shiftsOf(airport)[0].coach;
+  return shift;
 }
 
 // ----- Free play --------------------------------------------------------------------------------

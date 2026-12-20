@@ -1,15 +1,15 @@
 // Menus: title, airports, shifts, briefing, shop, endless, free play, settings, logbook and results.
 
-import { ACHIEVEMENTS } from "../achievements";
+import { ACHIEVEMENTS, badgeText } from "../achievements";
 import { optionalJobs, type FreeSetup } from "../modes";
 import { JOB_COLOR, svg, type IconName } from "../render/icons";
 import type { Save } from "../save";
-import { AIRPORTS, AIRPORT_LIST } from "../sim/airport";
+import { AIRPORTS, AIRPORT_ORDER, UNLOCK } from "../sim/airport";
 import type { Traffic } from "../sim/gen";
 import { BONUS_MONEY, type Outcome } from "../sim/sim";
 import { SHIFTS, shiftsOf } from "../sim/shifts";
 import type { ShiftDef, State, VehicleType } from "../sim/types";
-import { T } from "../strings";
+import { LANG, T, fmt, nameOf } from "../strings";
 import { COMPANY_UPGRADES, airportUpgrades, level, type Upgrade } from "../upgrades";
 
 const h = (html: string): HTMLElement => {
@@ -19,7 +19,7 @@ const h = (html: string): HTMLElement => {
 };
 
 const stars = (n: number, cls = "") => `<span class="stars ${cls}">${[0, 1, 2].map((i) => `<i class="${i < n ? "on" : ""}">${svg("star")}</i>`).join("")}</span>`;
-const num = (n: number) => n.toLocaleString("en");
+const num = fmt;
 const money = (n: number) => `$${num(n)}`;
 const on = (root: HTMLElement, sel: string, fn: () => void) => root.querySelector<HTMLElement>(sel)?.addEventListener("click", fn);
 const head = (title: string, sub = "", right = "") =>
@@ -28,12 +28,13 @@ const tally = (save: Save, got: number, of: number) => `<div class="tally"><span
 
 // ----- Progress ---------------------------------------------------------------------------------
 
-const NEED = [0, 10, 12, 10, 12, 10];
 export const starsAt = (save: Save, airport: string) => shiftsOf(airport).reduce((a, s) => a + (save.stars[s.id] ?? 0), 0);
 export const airportOpen = (save: Save, airport: string): boolean => {
-  const i = AIRPORT_LIST.findIndex((a) => a.id === airport);
-  return i <= 0 || starsAt(save, AIRPORT_LIST[i - 1].id) >= NEED[i];
+  const u = UNLOCK[airport];
+  return !u || starsAt(save, u.after) >= u.stars;
 };
+/** The airports in the order they are listed, the open ones only. */
+const openAirports = (save: Save) => AIRPORT_ORDER.filter((id) => airportOpen(save, id)).map((id) => AIRPORTS[id]);
 export const shiftOpen = (save: Save, shift: ShiftDef): boolean => {
   if (!airportOpen(save, shift.airport)) return false;
   if (shift.index === 0) return true;
@@ -65,19 +66,26 @@ export function titleScreen(save: Save, hasShift: boolean, go: { play: () => voi
 
 export function hubScreen(
   save: Save,
-  go: { back: () => void; airport: (id: string) => void; endless: () => void; free: () => void; coop: () => void; shop: () => void; logbook: () => void; settings: () => void },
+  daily: ShiftDef,
+  go: { back: () => void; airport: (id: string) => void; endless: () => void; free: () => void; daily: () => void; coop: () => void; shop: () => void; logbook: () => void; settings: () => void },
 ): HTMLElement {
   const total = SHIFTS.reduce((a, s) => a + (save.stars[s.id] ?? 0), 0);
-  const rows = AIRPORT_LIST.map((a, i) => {
-    const open = airportOpen(save, a.id);
-    const list = shiftsOf(a.id);
+  const rows = AIRPORT_ORDER.map((id) => {
+    const a = AIRPORTS[id];
+    const open = airportOpen(save, id);
+    const list = shiftsOf(id);
+    const got = starsAt(save, id);
+    const u = UNLOCK[id];
+    // Opened but not played yet: say so.
+    const fresh = open && !got && id !== "island" ? `<span class="newtag">${T.newTag}</span>` : "";
     return `
-      <button class="shift ${open ? "" : "locked"}" data-id="${a.id}" ${open ? "" : "disabled"}>
+      <button class="shift ${open ? "" : "locked"}" data-id="${id}" ${open ? "" : "disabled"}>
         <span class="num code">${open ? a.code : svg("lock")}</span>
-        <span class="mid"><b>${a.name}</b><small>${open ? T.airports[a.id] : T.airportLocked(NEED[i], AIRPORT_LIST[i - 1].name)}</small></span>
-        <span class="end count">${svg("star")}${starsAt(save, a.id)}/${list.length * 3}</span>
+        <span class="mid"><b>${a.name}${fresh}</b><small>${open ? T.airports[id] : T.airportLocked(u.stars, AIRPORTS[u.after].name)}</small></span>
+        <span class="end count">${svg("star")}${got}/${list.length * 3}</span>
       </button>`;
   }).join("");
+  const dailyBest = save.daily.day === dayOf(daily) ? save.daily.best : 0;
   const el = h(`
     <div class="screen map">
       <div class="panel">
@@ -91,13 +99,15 @@ export function hubScreen(
         <div class="modes">
           <button class="mode" data-a="endless" ${endlessOpen(save) ? "" : "disabled"}>${svg("hold")}<b>${T.hub.endless}</b><small>${endlessOpen(save) ? T.hub.endlessSub : T.hub.needIsland}</small></button>
           <button class="mode" data-a="free" ${endlessOpen(save) ? "" : "disabled"}>${svg("play")}<b>${T.hub.free}</b><small>${endlessOpen(save) ? T.hub.freeSub : T.hub.needIsland}</small></button>
-          <button class="mode wide" data-a="coop">${svg("team")}<b>${T.hub.coop}</b><small>${T.coop.hubSub}</small></button>
+          <button class="mode daily" data-a="daily" ${endlessOpen(save) ? "" : "disabled"}>${svg("clock")}<b>${T.hub.daily}</b><small>${endlessOpen(save) ? (dailyBest ? `${AIRPORTS[daily.airport].name} · ${T.best(dailyBest)}` : T.daily.sub(AIRPORTS[daily.airport].name)) : T.hub.needIsland}</small></button>
+          <button class="mode wide half" data-a="coop">${svg("team")}<b>${T.hub.coop}</b><small>${T.coop.hubSub}</small></button>
         </div>
       </div>
     </div>`);
   on(el, '[data-a="back"]', go.back);
   on(el, '[data-a="endless"]', go.endless);
   on(el, '[data-a="free"]', go.free);
+  on(el, '[data-a="daily"]', go.daily);
   on(el, '[data-a="coop"]', go.coop);
   on(el, '[data-a="shop"]', go.shop);
   on(el, '[data-a="logbook"]', go.logbook);
@@ -116,7 +126,7 @@ export function shiftsScreen(save: Save, airport: string, go: { back: () => void
       return `
       <button class="shift ${open ? "" : "locked"}" data-id="${s.id}" ${open ? "" : "disabled"}>
         <span class="num">${open ? s.index + 1 : svg("lock")}</span>
-        <span class="mid"><b>${s.name}</b><small>${open ? `${T.flights(s.flights.length)}${save.best[s.id] ? ` · ${T.best(save.best[s.id])}` : ""}` : T.locked}</small></span>
+        <span class="mid"><b>${nameOf(s.name)}</b><small>${open ? `${T.flights(s.flights.length)}${save.best[s.id] ? ` · ${T.best(save.best[s.id])}` : ""}` : T.locked}</small></span>
         <span class="end">${stars(st)}${save.bonus[s.id] ? `<i class="bonusdot" title="${T.result.bonus}">${svg("bolt")}</i>` : ""}</span>
       </button>`;
     })
@@ -144,7 +154,7 @@ export function briefScreen(shift: ShiftDef, save: Save, go: { back: () => void;
   const el = h(`
     <div class="screen brief">
       <div class="panel">
-        ${head(shift.name, `${AIRPORTS[shift.airport].name} · ${T.shiftN(shift.index + 1)}`)}
+        ${head(nameOf(shift.name), `${AIRPORTS[shift.airport].name} · ${T.shiftN(shift.index + 1)}`)}
         <div class="chief"><div class="face">${svg("plane")}</div><div class="say"><small>${T.chief}</small><p>${T.brief[shift.id] ?? ""}</p></div></div>
         ${news ? `<ul class="news">${news}</ul>` : ""}
         <div class="goals">
@@ -152,6 +162,35 @@ export function briefScreen(shift: ShiftDef, save: Save, go: { back: () => void;
           <div class="goal ${got >= 2 ? "got" : ""}">${stars(2, "mini")}<span>${T.star2(shift.star2)}</span></div>
           <div class="goal ${got >= 3 ? "got" : ""}">${stars(3, "mini")}<span>${T.star3(n)}</span></div>
           <div class="goal bonus ${save.bonus[shift.id] ? "got" : ""}"><i>${svg("bolt")}</i><span>${T.bonus(shift.bonus)}</span><em>+${money(BONUS_MONEY)}</em></div>
+        </div>
+        <button class="btn primary big" data-a="start">${svg("play")}${T.start}</button>
+      </div>
+    </div>`);
+  on(el, '[data-a="back"]', go.back);
+  on(el, '[data-a="start"]', go.start);
+  return el;
+}
+
+// ----- Daily shift -------------------------------------------------------------------------------------
+
+/** The day a daily shift belongs to (from its id, "daily-<day>"). */
+export const dayOf = (shift: ShiftDef) => Number(shift.id.slice(6)) || 0;
+
+export function dailyScreen(shift: ShiftDef, save: Save, go: { back: () => void; start: () => void }): HTMLElement {
+  const n = shift.flights.length;
+  const today = save.daily.day === dayOf(shift);
+  const date = new Date(dayOf(shift) * 86400000).toLocaleDateString(LANG === "de" ? "de-DE" : "en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+  const open = airportOpen(save, shift.airport);
+  const el = h(`
+    <div class="screen brief">
+      <div class="panel">
+        ${head(T.daily.title, `${date} · ${T.daily.sub(AIRPORTS[shift.airport].name)}`)}
+        <div class="chief"><div class="face">${svg("clock")}</div><div class="say"><small>${T.chief}</small><p>${T.daily.note}${open ? "" : ` ${T.daily.locked}`}</p></div></div>
+        <div class="goals">
+          <div class="goal">${stars(1, "mini")}<span>${T.star1}</span></div>
+          <div class="goal">${stars(2, "mini")}<span>${T.star2(shift.star2)}</span></div>
+          <div class="goal">${stars(3, "mini")}<span>${T.star3(n)}</span></div>
+          ${today && save.daily.best ? `<div class="goal got"><i>${svg("star")}</i><span>${T.daily.best}: ${num(save.daily.best)} · ${T.daily.played(save.daily.plays)}</span></div>` : ""}
         </div>
         <button class="btn primary big" data-a="start">${svg("play")}${T.start}</button>
       </div>
@@ -179,7 +218,7 @@ export function shopScreen(save: Save, airport: string, go: { back: () => void; 
         <button class="buy" data-id="${u.id}" ${maxed || save.money < price ? "disabled" : ""}>${maxed ? T.shop.max : money(price)}</button>
       </div>`;
   };
-  const tabs = AIRPORT_LIST.filter((a) => airportOpen(save, a.id))
+  const tabs = openAirports(save)
     .map((a) => `<button class="chip ${a.id === airport ? "on" : ""}" data-ap="${a.id}">${a.name}</button>`)
     .join("");
   const local = airportUpgrades(airport);
@@ -203,7 +242,7 @@ export function shopScreen(save: Save, airport: string, go: { back: () => void; 
 // ----- Endless and free play ------------------------------------------------------------------------
 
 export function endlessScreen(save: Save, airport: string, go: { back: () => void; start: (own: boolean, airport: string) => void; airport: (id: string) => void }): HTMLElement {
-  const tabs = AIRPORT_LIST.filter((a) => airportOpen(save, a.id))
+  const tabs = openAirports(save)
     .map((a) => `<button class="chip ${a.id === airport ? "on" : ""}" data-ap="${a.id}">${a.name}</button>`)
     .join("");
   const el = h(`
@@ -229,7 +268,7 @@ export function endlessScreen(save: Save, airport: string, go: { back: () => voi
 
 export function freeScreen(save: Save, setup: FreeSetup, go: { back: () => void; change: (s: FreeSetup) => void; start: (s: FreeSetup) => void }): HTMLElement {
   const chips = (items: [string, string][], cur: string, attr: string) => items.map(([v, label]) => `<button class="chip ${v === cur ? "on" : ""}" data-${attr}="${v}">${label}</button>`).join("");
-  const airports = AIRPORT_LIST.filter((a) => airportOpen(save, a.id)).map((a): [string, string] => [a.id, a.name]);
+  const airports = openAirports(save).map((a): [string, string] => [a.id, a.name]);
   const jobs = optionalJobs(setup.airport);
   const el = h(`
     <div class="screen free">
@@ -261,7 +300,7 @@ export function freeScreen(save: Save, setup: FreeSetup, go: { back: () => void;
 
 // ----- Settings and logbook ---------------------------------------------------------------------------
 
-export function settingsScreen(save: Save, go: { back: () => void; changed: () => void; redraw: () => void }): HTMLElement {
+export function settingsScreen(save: Save, go: { back: () => void; changed: () => void; redraw: () => void; lang: (l: "en" | "de") => void }): HTMLElement {
   const s = save.set;
   const slider = (key: "music" | "sfx" | "voice", label: string) =>
     `<div class="field"><label for="set-${key}">${label}</label><input id="set-${key}" type="range" min="0" max="100" step="5" value="${Math.round(s[key] * 100)}" data-vol="${key}" /></div>`;
@@ -277,8 +316,14 @@ export function settingsScreen(save: Save, go: { back: () => void; changed: () =
         ${toggle(s.subs, "data-subs", T.settings.subs)}
         <div class="field"><label>${T.settings.speed}</label><div class="chips">${[1, 0.75].map((v) => `<button class="chip ${s.speed === v ? "on" : ""}" data-speed="${v}">${T.settings.speedOpt[v]}</button>`).join("")}</div><small>${T.settings.speedNote}</small></div>
         ${toggle(s.lefty, "data-lefty", T.settings.lefty, T.settings.leftyNote)}
+        <div class="field"><label>${T.settings.lang}</label><div class="chips">${(["en", "de"] as const).map((l) => `<button class="chip ${LANG === l ? "on" : ""}" data-lang="${l}">${l === "en" ? "English" : "Deutsch"}</button>`).join("")}</div><small>${T.settings.langNote}</small></div>
       </div>
     </div>`);
+  el.querySelectorAll<HTMLElement>("[data-lang]").forEach((b) =>
+    b.addEventListener("click", () => {
+      if (b.dataset.lang !== LANG) go.lang(b.dataset.lang as "en" | "de");
+    }),
+  );
   on(el, '[data-a="back"]', go.back);
   el.querySelectorAll<HTMLInputElement>("[data-vol]").forEach((r) =>
     r.addEventListener("input", () => {
@@ -312,7 +357,10 @@ export function logbookScreen(save: Save, go: { back: () => void }): HTMLElement
   const total = SHIFTS.reduce((a, s) => a + (save.stars[s.id] ?? 0), 0);
   const passed = SHIFTS.filter((s) => (save.stars[s.id] ?? 0) >= 1).length;
   const cell = (label: string, value: string) => `<div><b>${value}</b><span>${label}</span></div>`;
-  const badges = ACHIEVEMENTS.map((a) => `<div class="badge ${save.ach[a.id] ? "got" : ""}"><i>${a.icon}</i><span><b>${a.name}</b><small>${a.description}</small></span></div>`).join("");
+  const badges = ACHIEVEMENTS.map((a) => {
+    const [name, desc] = badgeText(a);
+    return `<div class="badge ${save.ach[a.id] ? "got" : ""}"><i>${a.icon}</i><span><b>${name}</b><small>${desc}</small></span></div>`;
+  }).join("");
   const el = h(`
     <div class="screen logbook">
       <div class="panel">
@@ -327,6 +375,7 @@ export function logbookScreen(save: Save, go: { back: () => void }): HTMLElement
           ${cell(T.logbook.endlessStd, num(save.endless.std))}
           ${cell(T.logbook.endlessOwn, num(save.endless.own))}
           ${cell(T.logbook.wave, num(st.bestWave))}
+          ${cell(T.logbook.daily, num(save.daily.days))}
         </div>
         <div class="sect"><b>${T.logbook.badges}</b><small>${Object.values(save.ach).filter(Boolean).length}/${ACHIEVEMENTS.length}</small></div>
         <div class="badges">${badges}</div>
@@ -371,6 +420,8 @@ export interface ResultInfo {
   next: "shift" | "airport" | "";
   relaxed: boolean;
   free: boolean;
+  /** The daily shift (its own line on top, no next shift). */
+  daily?: boolean;
 }
 
 const statRow = (state: State) => `
@@ -388,7 +439,7 @@ export function resultScreen(r: ResultInfo, go: { next: () => void; retry: () =>
   const tone = !passed ? "bad" : out.stars === 3 ? "perfect" : out.stars === 2 ? "good" : "ok";
   const says = T.airlineSay[tone];
   const say = says[(state.score + state.flights.length) % says.length];
-  const over = r.free ? T.result.free : `${AIRPORTS[shift.airport].name} · ${T.shiftN(shift.index + 1)} · ${shift.name}`;
+  const over = r.free ? T.result.free : r.daily ? `${T.daily.title} · ${AIRPORTS[shift.airport].name}` : `${AIRPORTS[shift.airport].name} · ${T.shiftN(shift.index + 1)} · ${nameOf(shift.name)}`;
   const el = h(`
     <div class="screen result ${passed ? "won" : "lost"}">
       <div class="panel">

@@ -7,7 +7,7 @@ import { Scene, type Mark } from "./render/scene";
 import type { Mode } from "./save";
 import { AIRPORTS } from "./sim/airport";
 import { botStep, newBot, type Bot } from "./sim/bot";
-import { assignGate, canAssign, createSim, jobBlock, jobOf, orderJob, queuePlace, rushJob, step, type SimOpts } from "./sim/sim";
+import { assignGate, canAssign, canPlough, createSim, jobBlock, jobOf, orderJob, orderPlough, queuePlace, rushJob, step, upgradeState, type SimOpts } from "./sim/sim";
 import type { Ev, JobType, ShiftDef, State } from "./sim/types";
 import { T, cardText } from "./strings";
 import { Coach } from "./ui/coach";
@@ -21,7 +21,10 @@ const HAS_GATE = ["cleared", "landing", "taxiIn", "atGate"];
 const ONCE = new Set<Ev["k"]>(["arrive", "landed", "ready", "takeoff", "offBlock", "diverted", "fault", "jobDone", "deiceExpired"]);
 
 /** Something a player does, in a form that can be sent to the other players of a co-op room. */
-export type Cmd = { a: "assign"; f: number; g: number } | { a: "job"; f: number; j: JobType } | { a: "pause"; on: boolean } | { a: "card"; i: number; w: number };
+export type Cmd = { a: "assign"; f: number; g: number } | { a: "job"; f: number; j: JobType } | { a: "pause"; on: boolean } | { a: "card"; i: number; w: number } | { a: "plough" };
+
+/** `sel` for the airport's own card (weather, fuel, the runway) instead of a plane. */
+export const OPS = -2;
 
 /** What a co-op room adds to a shift. */
 export interface NetHooks {
@@ -48,6 +51,8 @@ export interface GameOpts {
   onOver: (state: State) => void;
   onSave: (state: State) => void;
   onWave?: (wave: number) => void;
+  /** Firsts worth counting: the player's first gate given, first plane sent off on time. */
+  onMoment?: (what: "gate" | "pushback") => void;
   /** Co-op. */
   net?: NetHooks;
 }
@@ -94,7 +99,7 @@ export class Game implements HudHost {
   constructor(root: HTMLElement, private opts: GameOpts) {
     this.shift = opts.shift;
     this.demo = opts.mode === "demo";
-    this.state = opts.resume ?? createSim(opts.shift, { ...opts.sim, endless: opts.mode === "endless" || opts.mode === "endlessOwn" });
+    this.state = opts.resume ? upgradeState(opts.resume) : createSim(opts.shift, { ...opts.sim, endless: opts.mode === "endless" || opts.mode === "endlessOwn" });
     if (this.state.endless && !this.state.flights.length) nextWave(this.state, 4);
     // For testing co-op on the dev server: ?bot=1 lets a bot play the host's side (its orders reach the others with the state).
     this.bot = this.demo ? newBot(0.9) : opts.net && import.meta.env.DEV && new URLSearchParams(location.search).has("bot") ? newBot(0.5) : null;
@@ -166,7 +171,7 @@ export class Game implements HudHost {
     if (f && f.gate >= 0 && this.scene.zoomed) this.scene.reveal(this.scene.def.stand(f.gate, f.size));
     if (this.sel === id) return;
     this.sel = id;
-    if (id >= 0) sfx.select();
+    if (id >= 0 || id === OPS) sfx.select();
     this.opts.net?.selected(id);
   }
 
@@ -181,6 +186,12 @@ export class Game implements HudHost {
     if (!f) return;
     const job = jobOf(f, type);
     if ((job?.st === "queued" && queuePlace(this.state, f.id, type) > 1) || !jobBlock(f, type)) this.act({ a: "job", f: f.id, j: type });
+    else sfx.deny();
+  }
+
+  /** Call the snow plough. */
+  plough(): void {
+    if (canPlough(this.state)) this.act({ a: "plough" });
     else sfx.deny();
   }
 
@@ -207,6 +218,7 @@ export class Game implements HudHost {
       if (!f || !canAssign(st, f, c.g)) return false;
       assignGate(st, f.id, c.g);
       if (mine && !quiet) {
+        this.opts.onMoment?.("gate");
         sfx.order();
         this.say("cleared", T.radio.cleared(f.call, AIRPORTS[st.airport].gates[c.g].label));
       }
@@ -225,6 +237,14 @@ export class Game implements HudHost {
       if (mine && !quiet) {
         sfx.order();
         if (c.j === "pushback") this.say("push", T.radio.push(f.call));
+      }
+      return true;
+    }
+    if (c.a === "plough") {
+      if (!orderPlough(st)) return false;
+      if (mine && !quiet) {
+        sfx.order();
+        this.say("plough", T.radio.plough);
       }
       return true;
     }
@@ -257,6 +277,10 @@ export class Game implements HudHost {
     const hit = this.scene.hit(this.state, sx, sy, this.time);
     if (!hit) {
       this.sel = -1;
+      return;
+    }
+    if (hit.k === "runway") {
+      this.select(OPS);
       return;
     }
     if (hit.k === "flight") {
@@ -511,6 +535,30 @@ export class Game implements HudHost {
     this.subUntil = this.time + 3.200;
   }
 
+  /** Weather and supplies: a sound, a word on the radio and a note on the airport. */
+  private opsEvent(k: "ferry" | "gustSoon" | "gust" | "snowed" | "sweep" | "ploughed"): void {
+    const def = this.scene.def;
+    const rw = def.runway;
+    const mid = { x: (rw.x1 + rw.x2) / 2, y: rw.y - 40 };
+    if (k === "ferry" && def.dock) {
+      this.scene.addFloater({ x: def.dock.x + 60, y: def.dock.y - 30 }, T.ops.ferryIn, "#b96f00", true);
+      sfx.ferry();
+    } else if (k === "gustSoon") {
+      this.scene.addFloater(mid, T.ops.gustSoon, "#c7343a", true);
+      sfx.warn();
+      this.say("gust", T.radio.gust);
+    } else if (k === "gust") sfx.gust();
+    else if (k === "sweep") sfx.plough();
+    else if (k === "snowed") {
+      this.scene.addFloater(mid, T.ops.snowed, "#c7343a", true);
+      sfx.warn();
+      this.say("snow", T.radio.snow);
+    } else {
+      this.scene.addFloater(mid, T.ops.cleared, "#14915a", true);
+      sfx.jobDone();
+    }
+  }
+
   private react(ev: Ev[]): void {
     const demo = this.demo;
     const def = this.scene.def;
@@ -521,9 +569,18 @@ export class Game implements HudHost {
         this.fired.add(key);
       }
       const f = "id" in e ? this.state.flights[e.id] : null;
+      if (e.k === "ferry" || e.k === "gustSoon" || e.k === "gust" || e.k === "snowed" || e.k === "sweep" || e.k === "ploughed") {
+        // In co-op a new state from the host can replay these: show each once.
+        const key = `${e.k}:${Math.round(this.state.ops?.ferry ?? 0)}:${Math.round(this.state.ops?.gustAt ?? 0)}:${this.state.tally.plough ?? 0}`;
+        if (this.fired.has(key)) continue;
+        this.fired.add(key);
+        if (!demo) this.opsEvent(e.k);
+        continue;
+      }
       if (e.k === "offBlock" && f) {
         const at = def.stand(f.gate, f.size);
         if (e.early >= 0) {
+          if (!demo) this.opts.onMoment?.("pushback");
           this.scene.addFloater(at, `+${e.pts}`, "#14915a", true);
           this.scene.addFloater({ x: at.x, y: at.y + 34 }, e.mult > 1 ? `${T.onTime} x${e.mult}` : T.onTime, "#14915a");
         } else {

@@ -2,7 +2,7 @@
 // steps, holds the clock until the player has done it.
 
 import type { Pt } from "../sim/geom";
-import { jobOf, prereqOk, serviceDone } from "../sim/sim";
+import { canPlough, jobOf, prereqOk, serviceDone } from "../sim/sim";
 import type { Flight } from "../sim/types";
 import { T } from "../strings";
 import type { Game } from "../game";
@@ -40,6 +40,9 @@ const flightWhere = (g: Game, test: (f: Flight) => boolean) => g.state.flights.f
 /** Point at a button if the flight is selected, at its card otherwise. */
 const btnOrCard = (g: Game, f: Flight | undefined, button: string): Target => (f ? (selected(g) === f ? (g.hud.button(button) ?? g.hud.cardOf(f.id)) : g.hud.cardOf(f.id)) : null);
 const ON_BOARD: Flight["st"][] = ["inbound", "holding"];
+/** The airport's own card (fuel, wind, snow). */
+const OPS = -2;
+const opsCard = (g: Game) => g.hud.cardOf(OPS);
 
 const paxOff = tip("paxOff", (g) => !!flightWhere(g, (f) => f.st === "atGate" && jobOf(f, "pax")?.phase === 0), (g) => btnOrCard(g, flightWhere(g, (f) => f.st === "atGate" && jobOf(f, "pax")?.phase === 0), '[data-job="pax"]'), 8);
 const boardable = (f: Flight) => f.st === "atGate" && jobOf(f, "pax")?.phase === 1 && jobOf(f, "pax")!.st === "todo" && prereqOk(f, "pax");
@@ -113,6 +116,36 @@ const SCRIPTS: Record<string, Step[]> = {
   med: [onBoard("med", (f) => f.special === "med")],
   cargo: [onBoard("cargo", (f) => f.cargo, 9)],
   mixed: [onBoard("mixed", (f) => f.cargo, 9)],
+  ferry: [
+    tip("ferry", (g) => g.state.t > 1.500, (g) => ({ x: g.scene.def.roadX1 + 20, y: 210 }), 9),
+    tip("ferryDry", (g) => (g.state.ops?.fuel ?? 1) < 1 && g.state.vehicles.some((v) => v.type === "fuel" && v.st === "refill"), opsCard, 9),
+  ],
+  gust: [tip("gust", (g) => !!g.state.ops?.gustAt && g.state.ops.gustAt > g.state.t && g.state.ops.gustAt - g.state.t < 10, opsCard, 8)],
+  plough: [
+    {
+      id: "plough",
+      text: T.coach.plough,
+      freeze: true,
+      when: (g) => (g.state.ops?.snow ?? 0) >= 0.45 && canPlough(g.state) && g.sel !== OPS,
+      done: (g) => g.sel === OPS || !canPlough(g.state),
+      target: opsCard,
+    },
+    {
+      id: "ploughBtn",
+      text: T.coach.ploughBtn,
+      freeze: true,
+      when: (g) => g.sel === OPS && canPlough(g.state),
+      done: (g) => !canPlough(g.state),
+      target: (g) => g.hud.button("[data-ops]"),
+    },
+  ],
+  quickice: [tip("quickice", (g) => !!flightWhere(g, deiced), (g) => btnOrCard(g, flightWhere(g, deiced), '[data-job="pushback"]'), 7)],
+  uld: [tip("uld", (g) => !!flightWhere(g, (f) => HAS_GATE.includes(f.st) && jobOf(f, "uld")?.st === "todo"), (g) => btnOrCard(g, flightWhere(g, (f) => HAS_GATE.includes(f.st) && jobOf(f, "uld")?.st === "todo"), '[data-job="uld"]'), 9)],
+  remote: [
+    tip("remote", (g) => selected(g)?.st === "holding" && !!g.hud.button(".act.gate.remote"), (g) => g.hud.button(".act.gate.remote"), 9),
+    tip("busBack", (g) => !!flightWhere(g, (f) => f.st === "atGate" && jobOf(f, "bus")?.phase === 1 && jobOf(f, "bus")!.st === "todo" && prereqOk(f, "bus")), (g) => btnOrCard(g, flightWhere(g, (f) => f.st === "atGate" && jobOf(f, "bus")?.phase === 1 && jobOf(f, "bus")!.st === "todo" && prereqOk(f, "bus")), '[data-job="bus"]'), 8),
+  ],
+  rush: [onBoard("rush", (f) => f.size === "L", 8)],
 };
 
 export class Coach {

@@ -2272,3 +2272,75 @@ svg.ico {
   border-radius: 50%;
   box-shadow: 0 0 0 2px #fff;
 }
+
+/* The airport's own card: the island's fuel and the wind, or the snow on the mountain's runway. */
+.card.opscard .stripe {
+  background: repeating-linear-gradient(135deg, #14213d 0 4px, #f4c531 4px 8px);
+}
+
+.card.opscard .bar {
+  display: block;
+}
+
+.card.opscard .bar i {
+  background: #7aa7d9;
+}
+
+.card.opscard .tm svg {
+  opacity: 0.75;
+}
+
+.opsinfo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 2px;
+  font-size: 13px;
+}
+
+.opsinfo p {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.opsinfo svg {
+  width: 16px;
+  height: 16px;
+  fill: var(--ink2);
+}
+
+.opsinfo small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.act.gate.remote small {
+  color: #0369a1;
+}
+
+.newtag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #ff6b4a;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  vertical-align: 2px;
+}
+
+.mode.daily {
+  background: linear-gradient(135deg, #0e7490, #1fa3a3);
+  box-shadow: 0 3px 0 #0b5566;
+}
+
+.mode.daily svg {
+  color: #fff;
+}
+
+.mode.wide.half {
+  grid-column: auto;
+}

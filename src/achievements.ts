@@ -5,6 +5,8 @@ import type { Save } from "./save";
 import { AIRPORT_LIST } from "./sim/airport";
 import { shiftsOf, SHIFTS } from "./sim/shifts";
 import type { State } from "./sim/types";
+import { DE } from "./strings-de";
+import { T } from "./strings";
 import { ownedCount } from "./upgrades";
 
 export interface Achievement {
@@ -35,7 +37,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: "first-pushback", name: "First pushback", description: "Send your first plane off on time.", icon: "🛫", got: (s) => s.stats.onTime >= 1 },
   { id: "three-stars", name: "Spotless shift", description: "Earn three stars in a shift.", icon: "⭐", got: (s) => threes(s) >= 1 },
   { id: "ten-perfect", name: "Perfectionist", description: "Earn three stars in ten shifts.", icon: "🌟", got: (s) => threes(s) >= 10 },
-  { id: "all-stars", name: "Every star", description: "Earn all 120 stars.", icon: "💫", got: (s) => stars(s) >= SHIFTS.length * 3 },
+  { id: "all-stars", name: "Every star", description: `Earn all ${SHIFTS.length * 3} stars of the campaign.`, icon: "💫", got: (s) => stars(s) >= SHIFTS.length * 3 },
   { id: "streak-10", name: "On a roll", description: "10 on-time departures in a row.", icon: "🔥", got: (s) => s.stats.bestStreak >= 10 },
   { id: "streak-20", name: "Clockwork", description: "20 on-time departures in a row.", icon: "⏱️", got: (s) => s.stats.bestStreak >= 20 },
   { id: "early-bird", name: "Early bird", description: "Send a plane off 25 seconds early.", icon: "🐦", got: (_s, st) => !!st && st.earlies.some((e) => e >= 25) },
@@ -61,6 +63,15 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: "team-player", name: "Team player", description: "Earn a star in a co-op shift with friends.", icon: "🤝", got: (s) => Object.values(s.coopStars ?? {}).some((v) => v > 0) },
   { id: "meridian-crew", name: "Meridian crew", description: "Earn three stars in every co-op shift at Meridian International.", icon: "🏜️", got: (s) => coopShiftsOf(HUB).every((c) => (s.coopStars ?? {})[c.id] === 3) },
 ];
+
+/** A badge's German name and description (for Toki's page). */
+export function badgeDe(a: Achievement): [string, string] {
+  const [name, desc] = DE.badges[a.id] ?? [a.name, a.description];
+  return [name, a.id === "all-stars" ? `Hol alle ${SHIFTS.length * 3} Sterne der Kampagne.` : desc];
+}
+
+/** A badge's name and description in the player's language. */
+export const badgeText = (a: Achievement): [string, string] => (T.badges[a.id] ? badgeDe(a) : [a.name, a.description]);
 
 /** The ids newly earned, already marked in the save. */
 export function newlyEarned(save: Save, state: State | null): string[] {
