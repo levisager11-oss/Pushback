@@ -463,7 +463,7 @@ export class Scene {
 
     // Hoses and belts between a working truck and its plane.
     for (const v of state.vehicles) {
-      if (v.st !== "working" || v.type === "tug") continue;
+      if (v.st !== "working" || v.type === "tug" || v.type === "plough") continue;
       const f = state.flights[v.flight];
       const c = def.stand(f.gate, f.size);
       const tx = v.type === "fuel" ? c.x - PLANE[f.size].span * 0.3 : v.x < c.x ? c.x - 6 : c.x + 6;

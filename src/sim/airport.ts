@@ -400,7 +400,7 @@ function linearApron(spec: ApronSpec): AirportDef {
     name: spec.name,
     code: spec.code,
     theme: spec.theme,
-    ...(spec.ferry ? { ferry: spec.ferry, dock: { x: roadX1 - 150, y: 196 } } : {}),
+    ...(spec.ferry ? { ferry: spec.ferry, dock: { x: roadX1 - 136, y: 196 } } : {}),
     ...(spec.gusts ? { gusts: spec.gusts } : {}),
     ...(spec.snow ? { snow: spec.snow, plough } : {}),
     ...(spec.holdover ? { holdover: spec.holdover } : {}),

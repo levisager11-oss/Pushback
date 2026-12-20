@@ -95,13 +95,13 @@ export function hubScreen(
           <button class="btn soft" data-a="logbook">${svg("book")}${T.hub.logbook}</button>
           <button class="btn soft" data-a="settings">${svg("tune")}${T.hub.settings}</button>
         </div>
-        <div class="list">${rows}</div>
         <div class="modes">
           <button class="mode" data-a="endless" ${endlessOpen(save) ? "" : "disabled"}>${svg("hold")}<b>${T.hub.endless}</b><small>${endlessOpen(save) ? T.hub.endlessSub : T.hub.needIsland}</small></button>
           <button class="mode" data-a="free" ${endlessOpen(save) ? "" : "disabled"}>${svg("play")}<b>${T.hub.free}</b><small>${endlessOpen(save) ? T.hub.freeSub : T.hub.needIsland}</small></button>
           <button class="mode daily" data-a="daily" ${endlessOpen(save) ? "" : "disabled"}>${svg("clock")}<b>${T.hub.daily}</b><small>${endlessOpen(save) ? (dailyBest ? `${AIRPORTS[daily.airport].name} · ${T.best(dailyBest)}` : T.daily.sub(AIRPORTS[daily.airport].name)) : T.hub.needIsland}</small></button>
           <button class="mode wide half" data-a="coop">${svg("team")}<b>${T.hub.coop}</b><small>${T.coop.hubSub}</small></button>
         </div>
+        <div class="list">${rows}</div>
       </div>
     </div>`);
   on(el, '[data-a="back"]', go.back);

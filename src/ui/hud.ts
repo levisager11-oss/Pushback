@@ -164,7 +164,8 @@ export class Hud {
         const last = (o.ferry ?? 0) - def.ferry.every;
         sub = state.t < last + 8 ? T.ops.docked : T.ops.ferryAt(Math.max(0, Math.ceil((o.ferry ?? 0) - state.t)));
         bar = o.fuel / def.ferry.tank;
-        tone = o.fuel < 1 ? "warn" : "";
+        // Only a worry once a truck is standing dry, waiting for the ferry.
+        tone = o.fuel < 1 && state.vehicles.some((v) => v.type === "fuel" && v.st === "refill" && v.load === 0) ? "warn" : "";
       }
       if (o.gustAt !== undefined) {
         const now = gusting(state);
