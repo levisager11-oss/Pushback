@@ -50,3 +50,17 @@ Everything above is built: six airports with 40 shifts, endless shift, free play
 - Music changes between a calm and a busy track instead of adding layers.
 - Radio lines are spoken without flight numbers; the subtitle names the flight.
 - Co-op: the host's browser runs the shift; the room server only passes messages. A co-op shift can't be resumed after everyone has left. Players who join a running shift play the airport at the size it started with.
+
+## Version 2 (December 2026)
+
+The owner chose four new airports, new crews to go with them, a daily shift and German.
+
+- Tern Rock (opens with 12 stars at Sola Cay): three small stands, fuel by ferry (the tank holds four truck loads, three more every 50 seconds, fuel trucks fill up from it), gusts that shut the runway for 9 seconds now and then.
+- Kestrel Peak (12 stars at Norrvik): every plane de-iced, de-icing holds 22 seconds, snow closes the runway until the plough has swept it (the player calls it from the runway's card), and it gets dark as the shift goes on.
+- Gantry Point (12 stars at Port Corvane): freighters at night; after the loader has unloaded a plane, a container train brings and loads the next load.
+- Twin Crowns International (15 stars at Halden): two terminals (A and B gates), remote stands (R) where a bus takes passengers off and brings the next ones, rush waves of wide-bodies.
+- Each new airport opens next to its sister airport, so players in the middle of the campaign reach new content soon, not only after Halden.
+- Daily shift: the same three waves for everyone each UTC day, at a different airport every day (also ones the player hasn't opened: a first look), standard kit, no upgrades, its own Toki list.
+- German for every text; the radio voices stay English (aviation radio is English).
+- Simplified on the way: the ferry runs on a timetable (it can't be called); gusts close the runway completely instead of making landings harder; there is one plough per runway and it can't be bought.
+

@@ -9,7 +9,7 @@ import type { Outcome } from "../sim/sim";
 import type { Bonus, State } from "../sim/types";
 import type { Player } from "../net/room";
 import { SEAT_COLOR } from "../net/session";
-import { T } from "../strings";
+import { T, fmt, nameOf } from "../strings";
 import { airportOpen } from "./screens";
 
 const h = (html: string): HTMLElement => {
@@ -18,7 +18,7 @@ const h = (html: string): HTMLElement => {
   return t.content.firstElementChild as HTMLElement;
 };
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const num = (n: number) => n.toLocaleString("en");
+const num = fmt;
 const on = (root: HTMLElement, sel: string, fn: () => void) => root.querySelector<HTMLElement>(sel)?.addEventListener("click", fn);
 const stars = (n: number, cls = "") => `<span class="stars ${cls}">${[0, 1, 2].map((i) => `<i class="${i < n ? "on" : ""}">${svg("star")}</i>`).join("")}</span>`;
 const head = (title: string, sub = "", right = "") =>
@@ -118,7 +118,7 @@ export function lobbyScreen(
         const s = save.coopStars[c.id] ?? 0;
         return `<button class="shift ${pick.shift === c.id ? "on" : ""} ${open ? "" : "locked"}" data-shift="${c.id}" ${isHost && open ? "" : "disabled"}>
           <span class="num">${open ? c.index + 1 : svg("lock")}</span>
-          <span class="mid"><b>${c.name}</b><small>${open ? T.bonus(c.bonus) : T.coop.shiftLocked}</small></span>
+          <span class="mid"><b>${nameOf(c.name)}</b><small>${open ? T.bonus(c.bonus) : T.coop.shiftLocked}</small></span>
           <span class="end">${stars(s)}</span>
         </button>`;
       })

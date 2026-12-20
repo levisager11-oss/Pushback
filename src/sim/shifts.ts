@@ -142,12 +142,15 @@ interface Sketch {
   waves: W[];
   bonus: Bonus;
   coach?: string;
+  /** Freighters' jobs, at airports where container trains bring the next load. */
+  cargoJobs?: string;
+  calm?: boolean;
 }
 
 function build(airport: string, seed: number, sketches: Sketch[]): ShiftDef[] {
   return sketches.map((k, index) => {
     const rnd = seeded(seed + index * 101);
-    const flights = k.waves.flatMap((w, i) => genWave(rnd, { sizes: k.sizes, some: k.some, ...w, jobs: w.jobs ?? k.jobs, wave: i }));
+    const flights = k.waves.flatMap((w, i) => genWave(rnd, { sizes: k.sizes, some: k.some, cargoJobs: k.cargoJobs, ...w, jobs: w.jobs ?? k.jobs, wave: i }));
     flights.sort((a, b) => a.at - b.at);
     const n = flights.length;
     return {
@@ -166,6 +169,7 @@ function build(airport: string, seed: number, sketches: Sketch[]): ShiftDef[] {
       bonus: k.bonus,
       coach: k.coach ?? "",
       seed: seed + index,
+      ...(k.calm ? { calm: true } : {}),
     };
   });
 }
@@ -389,6 +393,152 @@ const COAST_SHIFTS = build("coast", 6100, [
   },
 ]);
 
-export const SHIFTS: ShiftDef[] = [...ISLAND_SHIFTS, ...COUNTRY_SHIFTS, ...WINTER_SHIFTS, ...CITY_SHIFTS, ...NIGHT_SHIFTS, ...COAST_SHIFTS];
+// ----- The four airports of version 2 -----------------------------------------------------------
+
+/** Tern Rock: three small stands, fuel by ferry, and gusts that shut the runway now and then. */
+const STRIP_SHIFTS = build("strip", 7100, [
+  {
+    name: "Supply run", gates: 2, fleet: { bags: 1, fuel: 1, tug: 1 }, jobs: "bf", allow: 48, patience: 55, calm: true,
+    airlines: ["skerry", "solmar"], coach: "ferry",
+    waves: [{ start: 3, n: 2, gap: 24 }, { start: 70, n: 2, gap: 22 }, { start: 135, n: 3, gap: 20 }],
+    bonus: { k: "streak", n: 5 },
+  },
+  {
+    name: "Crosswind", gates: 3, fleet: { bags: 2, fuel: 1, catering: 1, tug: 1 }, jobs: "b", some: { f: 0.85, c: 0.5 }, allow: 54, patience: 50,
+    airlines: ["skerry", "solmar", "kiteline"], coach: "gust",
+    waves: [{ start: 3, n: 3, gap: 20 }, { start: 85, n: 3, gap: 19 }, { start: 170, n: 3, gap: 18 }],
+    bonus: { k: "early", n: 3, sec: 12 },
+  },
+  {
+    name: "Ferry day", gates: 3, fleet: { bags: 2, fuel: 1, catering: 1, tug: 1 }, jobs: "bf", some: { c: 0.5 }, allow: 60, patience: 48,
+    airlines: ["skerry", "solmar", "kiteline"],
+    waves: [{ start: 3, n: 4, gap: 15 }, { start: 80, n: 4, gap: 14 }, { start: 165, n: 5, gap: 14 }],
+    bonus: { k: "hold", sec: 8 },
+  },
+  {
+    name: "Squalls", gates: 3, fleet: { bags: 2, fuel: 1, catering: 1, tug: 1 }, jobs: "b", some: { f: 0.9, c: 0.55 }, allow: 52,
+    airlines: ["skerry", "solmar", "kiteline", "brightwater"],
+    waves: [{ start: 3, n: 5, gap: 14, trouble: 0.3 }, { start: 90, n: 5, gap: 14, trouble: 0.3, quick: 0.2 }, { start: 180, n: 5, gap: 13, quick: 0.2 }],
+    bonus: { k: "streak", n: 9 },
+  },
+  {
+    name: "Last boat out", gates: 3, fleet: { bags: 2, fuel: 2, catering: 1, tug: 2 }, jobs: "b", some: { f: 0.9, c: 0.6 }, allow: 44,
+    airlines: ["skerry", "solmar", "kiteline", "brightwater"],
+    waves: [{ start: 3, n: 6, gap: 13, trouble: 0.2 }, { start: 95, n: 6, gap: 13, trouble: 0.3, quick: 0.2 }, { start: 190, n: 6, gap: 12, quick: 0.2 }],
+    bonus: { k: "nolate" },
+  },
+]);
+
+/** Kestrel Peak: every plane de-iced, de-icing holds only 22 seconds, snow closes the runway, the day ends early. */
+const PEAK_SHIFTS = build("peak", 8100, [
+  {
+    name: "Snow line", gates: 3, fleet: { bags: 2, fuel: 1, catering: 1, clean: 1, deice: 1, tug: 1, plough: 1 }, jobs: "bpld", some: { f: 0.6 }, sizes: "SM", allow: 72, patience: 55,
+    airlines: ["summit", "norrvik"], coach: "plough",
+    waves: [{ start: 3, n: 2, gap: 24 }, { start: 80, n: 2, gap: 22 }, { start: 160, n: 3, gap: 20 }],
+    bonus: { k: "streak", n: 5 },
+  },
+  {
+    name: "Thin air", gates: 3, fleet: { bags: 2, fuel: 1, catering: 1, clean: 1, deice: 1, tug: 1, plough: 1 }, jobs: "bpld", some: { f: 0.7 }, sizes: "SM", allow: 74,
+    airlines: ["summit", "norrvik", "fenwick"], coach: "quickice",
+    waves: [{ start: 3, n: 3, gap: 19 }, { start: 95, n: 3, gap: 18 }, { start: 190, n: 3, gap: 18 }],
+    bonus: { k: "early", n: 4, sec: 10 },
+  },
+  {
+    name: "Avalanche watch", gates: 4, fleet: { bags: 2, fuel: 1, catering: 1, clean: 2, deice: 2, tug: 1, plough: 1 }, jobs: "bpld", some: { f: 0.7, c: 0.5 }, sizes: "SMM", allow: 70,
+    airlines: ["summit", "norrvik", "fenwick", "kiteline"],
+    waves: [{ start: 3, n: 3, gap: 18 }, { start: 95, n: 4, gap: 17 }, { start: 195, n: 4, gap: 16 }],
+    bonus: { k: "hold", sec: 9 },
+  },
+  {
+    name: "Ski season", gates: 4, fleet: { bags: 2, fuel: 2, catering: 1, clean: 2, deice: 2, tug: 1, plough: 1 }, jobs: "bpld", some: { f: 0.7, c: 0.6 }, sizes: "SMM", allow: 68,
+    airlines: ["summit", "norrvik", "fenwick", "kiteline"],
+    waves: [{ start: 3, n: 4, gap: 16, quick: 0.2 }, { start: 100, n: 4, gap: 16, trouble: 0.3 }, { start: 200, n: 4, gap: 15, quick: 0.2 }],
+    bonus: { k: "streak", n: 9 },
+  },
+  {
+    name: "Last light", gates: 5, fleet: { bags: 2, fuel: 2, catering: 1, clean: 2, deice: 2, tug: 2, plough: 1 }, jobs: "bpld", some: { f: 0.75, c: 0.6 }, sizes: "SMM", allow: 72,
+    airlines: ["summit", "norrvik", "fenwick", "kiteline", "aldera"],
+    waves: [{ start: 3, n: 5, gap: 15, trouble: 0.2 }, { start: 100, n: 5, gap: 14, quick: 0.2 }, { start: 200, n: 5, gap: 14, trouble: 0.3 }],
+    bonus: { k: "nolate" },
+  },
+]);
+
+/** Gantry Point: freighters at night. The loader takes the cargo off, a container train brings the next load. */
+const FREIGHT_SHIFTS = build("freight", 9100, [
+  {
+    name: "Container night", gates: 3, fleet: { loader: 2, dolly: 1, fuel: 1, tug: 1 }, jobs: "gk", cargoJobs: "gk", some: { f: 0.6 }, sizes: "M", allow: 70, patience: 50,
+    airlines: ["ironline", "corvane"], coach: "uld",
+    waves: [{ start: 3, n: 2, gap: 22, cargo: 1 }, { start: 75, n: 3, gap: 20, cargo: 1 }, { start: 150, n: 3, gap: 18, cargo: 1 }],
+    bonus: { k: "streak", n: 6 },
+  },
+  {
+    name: "Heavy lift", gates: 4, fleet: { loader: 2, dolly: 2, fuel: 2, tug: 1 }, jobs: "gk", cargoJobs: "gk", some: { f: 0.75 }, sizes: "MML", allow: 58,
+    airlines: ["ironline", "corvane", "fenwick"],
+    waves: [{ start: 3, n: 3, gap: 18, cargo: 1 }, { start: 85, n: 3, gap: 17, cargo: 1 }, { start: 165, n: 4, gap: 16, cargo: 1 }],
+    bonus: { k: "early", n: 4, sec: 10 },
+  },
+  {
+    name: "Night express", gates: 4, fleet: { loader: 3, dolly: 2, fuel: 2, tug: 1 }, jobs: "gk", cargoJobs: "gk", some: { f: 0.75 }, sizes: "MML", allow: 60,
+    airlines: ["ironline", "corvane", "fenwick"],
+    waves: [{ start: 3, n: 4, gap: 15, cargo: 1, quick: 0.3 }, { start: 90, n: 4, gap: 15, cargo: 1, quick: 0.3 }, { start: 175, n: 4, gap: 14, cargo: 1, quick: 0.3 }],
+    bonus: { k: "streak", n: 9 },
+  },
+  {
+    name: "Rust and bolts", gates: 5, fleet: { loader: 3, dolly: 2, fuel: 2, mech: 1, tug: 1 }, jobs: "gk", cargoJobs: "gk", some: { f: 0.8 }, sizes: "MLL", allow: 60,
+    airlines: ["ironline", "corvane", "fenwick"],
+    waves: [{ start: 3, n: 4, gap: 15, cargo: 1, fault: 0.35 }, { start: 95, n: 4, gap: 15, cargo: 1, fault: 0.3 }, { start: 185, n: 5, gap: 14, cargo: 1, fault: 0.3, trouble: 0.2 }],
+    bonus: { k: "early", n: 6, sec: 10 },
+  },
+  {
+    name: "Peak freight", gates: 6, fleet: { loader: 3, dolly: 3, fuel: 3, mech: 2, tug: 2 }, jobs: "gk", cargoJobs: "gk", some: { f: 0.8 }, sizes: "MLL", allow: 64, patience: 52,
+    airlines: ["ironline", "corvane", "fenwick"],
+    waves: [{ start: 3, n: 6, gap: 13, cargo: 1, trouble: 0.3 }, { start: 100, n: 6, gap: 13, cargo: 1, fault: 0.2, quick: 0.2 }, { start: 200, n: 6, gap: 12, cargo: 1, fault: 0.2, trouble: 0.3 }],
+    bonus: { k: "nolate" },
+  },
+]);
+
+/** Twin Crowns International: two terminals, remote stands served by buses, rush waves of long-haul jets. */
+const MEGA_SHIFTS = build("mega", 10100, [
+  {
+    name: "Two terminals", gates: 4, fleet: { bags: 2, fuel: 2, catering: 1, bus: 1, clean: 2, tug: 1 }, jobs: "bpl", some: { f: 0.8, c: 0.6 }, sizes: "MML", allow: 98, patience: 50,
+    airlines: ["crown", "aldera", "kiteline", "fenwick"], coach: "remote",
+    waves: [{ start: 3, n: 3, gap: 18 }, { start: 95, n: 3, gap: 17 }, { start: 190, n: 4, gap: 16 }],
+    bonus: { k: "streak", n: 7 },
+  },
+  {
+    name: "Bus lanes", gates: 5, fleet: { bags: 2, fuel: 2, catering: 2, bus: 2, clean: 2, tug: 1 }, jobs: "bpl", some: { f: 0.8, c: 0.65 }, sizes: "MML", allow: 92,
+    airlines: ["crown", "aldera", "kiteline", "fenwick"],
+    waves: [{ start: 3, n: 4, gap: 16 }, { start: 100, n: 4, gap: 16 }, { start: 200, n: 4, gap: 15 }],
+    bonus: { k: "early", n: 5, sec: 10 },
+  },
+  {
+    name: "Long-haul rush", gates: 6, fleet: { bags: 3, fuel: 3, catering: 2, bus: 2, clean: 2, tug: 2 }, jobs: "bpl", some: { f: 0.9, c: 0.75 }, sizes: "LLM", allow: 88,
+    airlines: ["crown", "aldera", "kiteline", "norrvik"], coach: "rush",
+    waves: [{ start: 3, n: 5, gap: 11 }, { start: 125, n: 5, gap: 11 }, { start: 245, n: 3, gap: 14 }],
+    bonus: { k: "hold", sec: 10 },
+  },
+  {
+    name: "Trouble at the far stands", gates: 7, fleet: { bags: 3, fuel: 3, catering: 2, bus: 2, clean: 3, mech: 1, tug: 2 }, jobs: "bpl", some: { f: 0.85, c: 0.7 }, sizes: "MMLL", allow: 92,
+    airlines: ["crown", "aldera", "kiteline", "fenwick", "brightwater"],
+    waves: [{ start: 3, n: 5, gap: 14, fault: 0.25 }, { start: 100, n: 5, gap: 14, fault: 0.25, trouble: 0.3 }, { start: 200, n: 5, gap: 13, fault: 0.2 }],
+    bonus: { k: "streak", n: 11 },
+  },
+  {
+    name: "Crown jewels", gates: 8, fleet: { bags: 3, fuel: 3, catering: 3, bus: 2, clean: 3, mech: 1, tug: 2 }, jobs: "bpl", some: { f: 0.85, c: 0.7 }, sizes: "MMLL", allow: 88,
+    airlines: ["crown", "crown", "aldera", "kiteline", "fenwick", "brightwater"],
+    waves: [{ start: 3, n: 6, gap: 13, specials: { 2: "vip" } }, { start: 100, n: 6, gap: 13, fault: 0.2, specials: { 4: "med" } }, { start: 200, n: 6, gap: 12, trouble: 0.3, specials: { 1: "vip" } }],
+    bonus: { k: "score", n: 15000 },
+  },
+  {
+    name: "The crowning rush", gates: 10, fleet: { bags: 3, fuel: 3, catering: 3, bus: 3, clean: 3, mech: 2, tug: 3 }, jobs: "bpl", some: { f: 0.85, c: 0.75 }, sizes: "MLLL", allow: 88,
+    airlines: ["crown", "aldera", "kiteline", "fenwick", "brightwater", "norrvik"],
+    waves: [{ start: 3, n: 8, gap: 11, trouble: 0.2, specials: { 5: "vip" } }, { start: 120, n: 8, gap: 11, fault: 0.2, quick: 0.15, specials: { 2: "med" } }, { start: 225, n: 5, gap: 12, trouble: 0.3, fault: 0.15 }],
+    bonus: { k: "nolate" },
+  },
+]);
+
+export const SHIFTS: ShiftDef[] = [...ISLAND_SHIFTS, ...COUNTRY_SHIFTS, ...WINTER_SHIFTS, ...CITY_SHIFTS, ...NIGHT_SHIFTS, ...COAST_SHIFTS, ...STRIP_SHIFTS, ...PEAK_SHIFTS, ...FREIGHT_SHIFTS, ...MEGA_SHIFTS];
+/** The shifts of the six airports of the first version. */
+export const FIRST_SHIFTS = SHIFTS.filter((s) => ["island", "country", "winter", "city", "night", "coast"].includes(s.airport));
 export const SHIFT_BY_ID: Record<string, ShiftDef> = Object.fromEntries(SHIFTS.map((s) => [s.id, s]));
 export const shiftsOf = (airport: string) => SHIFTS.filter((s) => s.airport === airport);

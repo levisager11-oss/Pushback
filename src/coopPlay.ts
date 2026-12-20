@@ -8,7 +8,7 @@ import { Session } from "./net/session";
 import type { Save } from "./save";
 import { outcome } from "./sim/sim";
 import type { State } from "./sim/types";
-import { T } from "./strings";
+import { T, nameOf } from "./strings";
 import { tokiEvent, tokiName, tokiRoom, tokiScore } from "./toki";
 import { coopEntryScreen, coopMenuScreen, coopResultScreen, lobbyScreen, type EntryState } from "./ui/coopScreens";
 
@@ -253,13 +253,13 @@ function over(s: Session, setup: Setup, state: State): void {
     out = outcome(state, shift);
     if (setup.mode === "shift" && COOP_BY_ID[setup.shift] && out.stars > 0) {
       save.coopStars[setup.shift] = Math.max(save.coopStars[setup.shift] ?? 0, out.stars);
-      tokiEvent("coop-shift-won");
+      // (Co-op shifts won are not counted on their own: "coop-start" covers co-op.)
     }
   }
   // Lifetime numbers and badges, once the stars are in.
   app.record(state);
   const screen = coopResultScreen(
-    { setup, state, out, score: state.score, newBest, best, shiftName: shift.name, bonus: setup.mode === "shift" ? shift.bonus : null, isHost: s.isHost },
+    { setup, state, out, score: state.score, newBest, best, shiftName: nameOf(shift.name), bonus: setup.mode === "shift" ? shift.bonus : null, isHost: s.isHost },
     {
       lobby: () => lobby(),
       again: () => {

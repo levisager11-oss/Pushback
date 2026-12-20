@@ -13,7 +13,7 @@ export const fits = (plane: Size, gate: Size) => SIZE_RANK[plane] <= SIZE_RANK[g
 /** Half the room a stand of each size takes along the terminal. */
 const HALF_PITCH: Record<Size, number> = { S: 100, M: 125, L: 160 };
 
-export type Theme = "island" | "country" | "winter" | "city" | "night" | "coast" | "desert";
+export type Theme = "island" | "country" | "winter" | "city" | "night" | "coast" | "desert" | "rock" | "peak" | "freight" | "mega";
 
 export interface GateDef {
   id: number;
@@ -24,6 +24,8 @@ export interface GateDef {
   size: Size;
   /** An airline that likes this gate (a small bonus for parking its planes here). */
   airline: string;
+  /** A remote stand away from the terminal: passengers go by bus. */
+  remote?: boolean;
 }
 
 export interface Graph {
@@ -42,7 +44,12 @@ export type Decor =
   | { k: "field"; x: number; y: number; w: number; h: number; a: number; c: string }
   | { k: "lake"; x: number; y: number; rx: number; ry: number }
   | { k: "boat"; x: number; y: number; a: number }
-  | { k: "dune"; x: number; y: number; w: number; h: number; c: string };
+  | { k: "dune"; x: number; y: number; w: number; h: number; c: string }
+  | { k: "rock"; x: number; y: number; r: number }
+  | { k: "peak"; x: number; y: number; w: number; h: number }
+  | { k: "stack"; x: number; y: number; cols: number; rows: number; a: number }
+  | { k: "crane"; x: number; y: number }
+  | { k: "pier"; x: number; y: number; len: number };
 
 /** What kind of traffic an airport gets, for endless shifts and free play. */
 export interface Profile {
@@ -57,7 +64,24 @@ export interface Profile {
   allow: number;
   /** Share of cargo flights. */
   cargo: number;
+  /** Jobs a cargo flight needs (if not just loading). */
+  cargoJobs?: string;
   specials: boolean;
+}
+
+/** The island's fuel comes by ferry: the tank holds this many truck loads, a ferry brings more. */
+export interface Ferry {
+  tank: number;
+  brings: number;
+  every: number;
+  first: number;
+}
+
+/** Gusts of wind close the runway for `len` seconds, every `min` to `max` seconds. */
+export interface Gusts {
+  min: number;
+  max: number;
+  len: number;
 }
 
 export interface AirportDef {
@@ -94,6 +118,17 @@ export interface AirportDef {
   profile: Profile;
   /** The jobs that exist at this airport. */
   jobs: JobType[];
+  ferry?: Ferry;
+  gusts?: Gusts;
+  /** Seconds snow takes to close the runway (airports with a snow plough). */
+  snow?: number;
+  /** Seconds de-icing holds here (HOLDOVER if not set). */
+  holdover?: number;
+  /** The day ends during a shift: it gets dark. */
+  dusk?: boolean;
+  /** Where the ferry ties up, and where the snow plough parks and starts sweeping. */
+  dock?: Pt;
+  plough?: { home: Pt; start: Pt; end: Pt; back: Pt[] };
   /** Road node where a vehicle stands to do a job at a gate. */
   spot(gate: number, size: Size, job: JobType): number;
   arrive(gate: number, size: Size): ArrivePath;
@@ -147,6 +182,15 @@ interface ApronSpec {
   twin?: boolean;
   /** Parking bays per kind of vehicle, if not SLOTS. */
   slots?: number;
+  /** Remote stands after the terminal (sizes), reached by bus. */
+  remote?: string;
+  /** Two terminals: the first has this many gates (labelled A1.., the second B1..). */
+  split?: number;
+  ferry?: Ferry;
+  gusts?: Gusts;
+  snow?: number;
+  holdover?: number;
+  dusk?: boolean;
 }
 
 /** A cheap repeatable random number, for scattering trees and houses. */
@@ -162,15 +206,21 @@ function mix(seed: number): () => number {
 
 /** An airport with one row of gates along a terminal, a taxi lane behind them and one runway. */
 function linearApron(spec: ApronSpec): AirportDef {
-  const sizes = [...spec.sizes] as Size[];
+  const remote = spec.remote?.length ?? 0;
+  const sizes = [...spec.sizes, ...(spec.remote ?? "")] as Size[];
+  const firstRemote = sizes.length - remote;
   const maxLen = Math.max(...sizes.map((s) => PLANE[s].len));
   const maxSpan = Math.max(...sizes.map((s) => PLANE[s].span));
   const gates: GateDef[] = [];
   // Wide planes waiting at the runway need more room beside the first gate.
   let x = 150 + (maxSpan - PLANE.S.span) / 2;
   sizes.forEach((size, id) => {
+    // Room between the two terminals, and before the remote stands.
+    if (spec.split && id === spec.split) x += 90;
+    if (remote && id === firstRemote) x += 110;
     x += HALF_PITCH[size];
-    gates.push({ id, label: String(id + 1), x, noseY: NOSE_Y, size, airline: spec.pref?.[id] ?? "" });
+    const label = id >= firstRemote ? `R${id - firstRemote + 1}` : spec.split ? (id < spec.split ? `A${id + 1}` : `B${id - spec.split + 1}`) : String(id + 1);
+    gates.push({ id, label, x, noseY: NOSE_Y, size, airline: spec.pref?.[id] ?? "", ...(id >= firstRemote ? { remote: true } : {}) });
     x += HALF_PITCH[size];
   });
   const roadX1 = 100;
@@ -237,12 +287,12 @@ function linearApron(spec: ApronSpec): AirportDef {
     park(t, left, SL);
     left += SL * BAY + 22;
   }
-  for (const t of ["catering", "loader"] as VehicleType[]) {
+  for (const t of ["catering", "loader", "dolly"] as VehicleType[]) {
     if (!has(t)) continue;
     park(t, right - (SL - 1) * BAY, SL);
     right -= SL * BAY + 22;
   }
-  const middle = (["bags", "clean", "tug", "mech"] as VehicleType[]).filter(has);
+  const middle = (["bags", "bus", "clean", "tug", "mech"] as VehicleType[]).filter(has);
   middle.forEach((t, i) => {
     const centre = left + ((right - left) * (i + 1)) / (middle.length + 1);
     park(t, centre - ((SL - 1) * BAY) / 2, SL);
@@ -287,6 +337,10 @@ function linearApron(spec: ApronSpec): AirportDef {
       link(hold2, turn);
       set("bags", hold2);
       set("cargo", hold2);
+      // The container train waits beside the wing tip for the loader to finish, then loads at the hold.
+      set("uld", turn);
+      // At a remote stand the bus pulls up at the front door on the left.
+      if (g.remote) set("bus", spur(g.x - hs * 0.42, NOSE_Y + len * 0.3));
       // Tug: in front of the nose.
       set("pushback", spur(g.x, NOSE_Y - 23));
     }
@@ -308,25 +362,49 @@ function linearApron(spec: ApronSpec): AirportDef {
     return p.total;
   };
 
-  // Buildings that belong to every airport of this kind.
-  const first = gates[0];
-  const last = gates[gates.length - 1];
-  const tx1 = first.x - HALF_PITCH[first.size] + 150;
-  const tx2 = last.x + HALF_PITCH[last.size] - 130;
+  // Buildings that belong to every airport of this kind (one terminal, or two, never over remote stands).
+  const termOf = (a: number, b: number): Decor => {
+    const tx1 = gates[a].x - HALF_PITCH[gates[a].size] + (a === 0 ? 150 : 40);
+    const tx2 = gates[b].x + HALF_PITCH[gates[b].size] - (b === gates.length - 1 ? 130 : 40);
+    return { k: "terminal", x: tx1, y: 128, w: tx2 - tx1, h: 84 };
+  };
+  const terminals = spec.split ? [termOf(0, spec.split - 1), termOf(spec.split, firstRemote - 1)] : [termOf(0, firstRemote - 1)];
+  const lastT = terminals[terminals.length - 1] as { x: number; w: number };
+  const towerX = spec.split ? (terminals[0] as { x: number; w: number }).x + (terminals[0] as { w: number }).w + 45 : lastT.x + lastT.w + 32;
   const decor: Decor[] = [
-    { k: "terminal", x: tx1, y: 128, w: tx2 - tx1, h: 84 },
-    { k: "tower", x: tx2 + 32, y: 168 },
+    ...terminals,
+    { k: "tower", x: towerX, y: 168 },
     { k: "tank", x: roadX1 + 18, y: 170, r: 21 },
     { k: "tank", x: roadX1 + 68, y: 166, r: 17 },
     { k: "building", x: roadX2 - 98, y: 156, w: 108, h: 54, roof: "#7fc8a0" },
     ...(spec.decor?.map(shiftY) ?? scatter(spec.theme, W, H, laneY, dy, spec.id.length * 97 + W)),
   ];
 
+  // The snow plough parks beside the start of the runway, sweeps it end to end and comes back along its edge.
+  const plough = spec.snow
+    ? {
+        home: { x: runway.x1 + 34, y: ry - runway.w / 2 - 44 },
+        start: { x: runway.x1 + 30, y: ry },
+        end: { x: runway.x2 - 30, y: ry },
+        back: [{ x: runway.x2 - 30, y: ry + runway.w / 2 + 12 }, { x: runway.x1 + 4, y: ry + runway.w / 2 + 12 }, { x: runway.x1 + 4, y: ry - runway.w / 2 - 44 }, { x: runway.x1 + 34, y: ry - runway.w / 2 - 44 }],
+      }
+    : undefined;
+  if (plough) {
+    // Its own parking bay, off the service roads (it never drives on them).
+    const n = addNode(plough.home.x, plough.home.y);
+    depot.plough = [n];
+  }
+
   return {
     id: spec.id,
     name: spec.name,
     code: spec.code,
     theme: spec.theme,
+    ...(spec.ferry ? { ferry: spec.ferry, dock: { x: roadX1 - 136, y: 196 } } : {}),
+    ...(spec.gusts ? { gusts: spec.gusts } : {}),
+    ...(spec.snow ? { snow: spec.snow, plough } : {}),
+    ...(spec.holdover ? { holdover: spec.holdover } : {}),
+    ...(spec.dusk ? { dusk: true } : {}),
     world: { w: W, h: H },
     gates,
     open: spec.open,
@@ -365,8 +443,10 @@ function linearApron(spec: ApronSpec): AirportDef {
         );
         const ground = fillet([{ x: runway.x1 + 70, y: ry }, { x: exitX, y: ry }, { x: exitX, y: laneY }, { x: c.x, y: laneY }, { x: c.x, y: c.y }], 50);
         const p = makePath([...approach, ...ground.slice(1)]) as ArrivePath;
-        // On long runways planes touch down further along, so they are not on it for ages.
-        p.touchdown = findS(p, (q) => q.x >= Math.max(runway.x1 + 60, exitX - 800) && Math.abs(q.y - ry) < 2);
+        // On long runways planes touch down further along, so they are not on it for ages. With two
+        // runways they touch down past the taxiway that crosses theirs, so a plane waiting to cross
+        // is never in the way of one that has just landed.
+        p.touchdown = findS(p, (q) => q.x >= Math.max(runway.x1 + 60, exitX - 800, spec.twin ? entryX + 90 : 0) && Math.abs(q.y - ry) < 2);
         p.exit = findS(p, (q) => q.x >= exitX - 55 && Math.abs(q.y - ry) < 2);
         p.clear = findS(p, (q) => q.x > exitX - 60 && q.y < ry - Math.max(runway.w, maxSpan) / 2 - PLANE[size].len / 2 - 6);
         p.cross = findS(p, (q) => q.x >= entryX && Math.abs(q.y - ry) < 2);
@@ -396,7 +476,29 @@ function scatter(theme: Theme, W: number, H: number, laneY: number, ry: number, 
   const out: Decor[] = [];
   const core = (x: number, y: number, pad: number) => x > 60 - pad && x < W - 40 + pad && y > 96 - pad && y < ry + 46 + pad;
   const infield = (x: number, y: number) => x > 190 && x < W - 190 && y > laneY + 44 && y < ry - 52;
-  const kind = theme === "winter" ? "pine" : theme === "desert" ? "palm" : "tree";
+  const kind = theme === "winter" || theme === "peak" ? "pine" : theme === "desert" ? "palm" : "tree";
+  if (theme === "peak") {
+    // Snowy mountains all round the valley, biggest at the back.
+    for (let i = 0; i < 9; i++) {
+      const x = -420 + (i / 8) * (W + 840) + (rnd() - 0.5) * 120;
+      out.push({ k: "peak", x, y: -170 - rnd() * 60, w: 300 + rnd() * 200, h: 230 + rnd() * 90 });
+    }
+    for (const side of [-1, 1])
+      for (let i = 0; i < 4; i++) {
+        const x = side < 0 ? -260 - rnd() * 120 : W + 260 + rnd() * 120;
+        out.push({ k: "peak", x, y: 80 + i * ((H + 200) / 4), w: 260 + rnd() * 140, h: 200 + rnd() * 80 });
+      }
+  }
+  if (theme === "freight") {
+    // Container yards and cranes round the cargo port.
+    for (let i = 0; i < 16; i++) {
+      const x = -360 + rnd() * (W + 720);
+      const y = -240 + rnd() * (H + 480);
+      if (core(x, y, 150)) continue;
+      out.push({ k: "stack", x, y, cols: 2 + Math.floor(rnd() * 4), rows: 2 + Math.floor(rnd() * 3), a: rnd() < 0.5 ? 0 : Math.PI / 2 });
+    }
+    for (let i = 0; i < 5; i++) out.push({ k: "crane", x: -300 + rnd() * (W + 600), y: -200 + rnd() * 120 });
+  }
   if (theme === "country" || theme === "coast") {
     const cols = ["#c9dc8f", "#e3d98a", "#9fcf86", "#d7c979", "#b5d68c"];
     for (let i = 0; i < 16; i++) {
@@ -424,9 +526,9 @@ function scatter(theme: Theme, W: number, H: number, laneY: number, ry: number, 
       out.push({ k: "dune", x, y, w: 160 + rnd() * 200, h: 46 + rnd() * 40, c: cols[Math.floor(rnd() * cols.length)] });
     }
   }
-  if (theme === "city" || theme === "night" || theme === "coast" || theme === "desert") {
-    const roofs = theme === "night" ? ["#3b4a5e", "#46566c", "#334155", "#4b5d74"] : ["#e8dccb", "#d9c7b2", "#cbd5df", "#e6b8a2", "#bcc7d1"];
-    for (let i = 0; i < (theme === "desert" ? 22 : 44); i++) {
+  if (theme === "city" || theme === "night" || theme === "coast" || theme === "desert" || theme === "freight" || theme === "mega") {
+    const roofs = theme === "night" || theme === "freight" ? ["#3b4a5e", "#46566c", "#334155", "#4b5d74"] : ["#e8dccb", "#d9c7b2", "#cbd5df", "#e6b8a2", "#bcc7d1"];
+    for (let i = 0; i < (theme === "desert" || theme === "freight" ? 22 : theme === "mega" ? 60 : 44); i++) {
       const x = -380 + rnd() * (W + 760);
       const y = theme === "coast" ? -260 + rnd() * 330 : -260 + rnd() * (H + 520);
       const w = 50 + rnd() * 90;
@@ -435,7 +537,7 @@ function scatter(theme: Theme, W: number, H: number, laneY: number, ry: number, 
       out.push({ k: "building", x, y, w, h, roof: roofs[Math.floor(rnd() * roofs.length)] });
     }
   }
-  const trees = theme === "city" || theme === "night" ? 26 : theme === "desert" ? 40 : 70;
+  const trees = theme === "city" || theme === "night" || theme === "freight" || theme === "mega" ? 26 : theme === "desert" ? 40 : theme === "peak" ? 90 : 70;
   for (let i = 0; i < trees; i++) {
     const x = -380 + rnd() * (W + 760);
     const y = -260 + rnd() * (H + 520);
@@ -552,7 +654,104 @@ export const COAST = make({
   profile: { jobs: "bpl", some: { f: 0.8, c: 0.7 }, sizes: "MMMLL", airlines: ["aldera", "kiteline", "fenwick", "brightwater", "norrvik", "solmar"], allow: 68, cargo: 0.15, specials: true },
 });
 
-export const AIRPORT_LIST: AirportDef[] = [ISLAND, COUNTRY, WINTER, CITY, NIGHT, COAST];
+// ----- The four airports of version 2 -----------------------------------------------------------
+
+const ternRocks: Decor[] = [
+  [34, 330, 17], [20, 520, 14], [30, 610, 12], [884, 380, 15], [872, 610, 13], [130, 784, 12], [770, 788, 14], [862, 170, 12], [300, 92, 11], [620, 90, 12],
+].map(([x, y, r]) => ({ k: "rock" as const, x, y, r }));
+const ternBushes: Decor[] = [
+  [120, 300, 9], [118, 420, 10], [780, 300, 9], [790, 430, 10], [250, 630, 9], [480, 640, 10], [680, 628, 9], [200, 140, 8], [740, 130, 8],
+].map(([x, y, r]) => ({ k: "tree" as const, x, y, r }));
+
+/** Tern Rock: a tiny island strip. Three small stands, fuel by ferry, and gusts that shut the runway. */
+export const STRIP = make({
+  id: "strip",
+  name: "Tern Rock",
+  code: "TRK",
+  theme: "rock",
+  sizes: "SSS",
+  open: [1, 0, 2],
+  pref: { 0: "skerry" },
+  vehicles: ["bags", "fuel", "catering", "tug"],
+  jobs: ["bags", "fuel", "catering", "pushback"],
+  profile: { jobs: "b", some: { f: 0.85, c: 0.5 }, sizes: "S", airlines: ["skerry", "solmar", "kiteline"], allow: 56, cargo: 0, specials: false },
+  ferry: { tank: 4, brings: 3, every: 50, first: 40 },
+  gusts: { min: 46, max: 70, len: 9 },
+  land: [
+    { x: 28, y: 210 }, { x: 90, y: 128 }, { x: 260, y: 100 }, { x: 480, y: 94 }, { x: 700, y: 102 }, { x: 840, y: 134 },
+    { x: 884, y: 290 }, { x: 890, y: 520 }, { x: 876, y: 700 }, { x: 810, y: 774 }, { x: 640, y: 790 },
+    { x: 420, y: 794 }, { x: 210, y: 788 }, { x: 70, y: 762 }, { x: 18, y: 660 }, { x: 10, y: 430 },
+  ],
+  decor: [{ k: "pier", x: 34, y: 196, len: 110 }, { k: "boat", x: 760, y: 40, a: -0.3 }, ...ternRocks, ...ternBushes],
+});
+
+/** Kestrel Peak: a mountain airport in deep snow. Every plane is de-iced, the plough keeps the runway open, and the day is short. */
+export const PEAK = make({
+  id: "peak",
+  name: "Kestrel Peak",
+  code: "KPK",
+  theme: "peak",
+  sizes: "SSMMM",
+  open: [2, 3, 1, 4, 0],
+  pref: { 2: "summit", 3: "summit" },
+  vehicles: ["bags", "fuel", "catering", "clean", "deice", "tug", "plough"],
+  jobs: ["bags", "fuel", "catering", "pax", "clean", "deice", "pushback"],
+  profile: { jobs: "bpld", some: { f: 0.7, c: 0.5 }, sizes: "SSM", airlines: ["summit", "norrvik", "fenwick", "kiteline"], allow: 80, cargo: 0, specials: false },
+  snow: 70,
+  holdover: 22,
+  dusk: true,
+});
+
+/** Gantry Point: a freight port at night. Loaders take the cargo off, container trains bring the next load. */
+export const FREIGHT = make({
+  id: "freight",
+  name: "Gantry Point",
+  code: "GTP",
+  theme: "freight",
+  sizes: "MMLLLL",
+  open: [3, 1, 4, 2, 5, 0],
+  pref: { 3: "ironline", 4: "ironline" },
+  vehicles: ["loader", "dolly", "fuel", "mech", "tug"],
+  jobs: ["cargo", "uld", "fuel", "repair", "pushback"],
+  profile: { jobs: "gk", some: { f: 0.8 }, sizes: "MLL", airlines: ["ironline", "corvane", "fenwick"], allow: 76, cargo: 1, cargoJobs: "gk", specials: false },
+});
+
+/** Twin Crowns International: the mega hub. Two terminals, remote stands served by buses, and rush waves of long-haul jets. */
+export const MEGA = make({
+  id: "mega",
+  name: "Twin Crowns International",
+  code: "TCX",
+  theme: "mega",
+  sizes: "MMLLMLLL",
+  split: 4,
+  remote: "LL",
+  open: [1, 2, 8, 5, 6, 0, 3, 9, 4, 7],
+  pref: { 2: "crown", 3: "crown", 6: "aldera", 7: "aldera" },
+  vehicles: ["bags", "fuel", "catering", "bus", "clean", "mech", "tug"],
+  jobs: ["bags", "fuel", "catering", "pax", "bus", "clean", "repair", "pushback"],
+  profile: { jobs: "bpl", some: { f: 0.85, c: 0.75 }, sizes: "MMLL", airlines: ["crown", "aldera", "kiteline", "fenwick", "brightwater", "norrvik"], allow: 84, cargo: 0, specials: true },
+});
+
+/** Every campaign airport. The four of version 2 come last, so older lists keep their order. */
+export const AIRPORT_LIST: AirportDef[] = [ISLAND, COUNTRY, WINTER, CITY, NIGHT, COAST, STRIP, PEAK, FREIGHT, MEGA];
+/** The six airports of the first version: each has its own high-score list on Toki. */
+export const FIRST_SIX = ["island", "country", "winter", "city", "night", "coast"];
+/** The order the airports are shown in: each new one next to the airport that opens it. */
+export const AIRPORT_ORDER = ["island", "strip", "country", "winter", "peak", "city", "night", "freight", "coast", "mega"];
+/** What opens an airport: enough stars at another one. */
+export const UNLOCK: Record<string, { after: string; stars: number }> = {
+  country: { after: "island", stars: 10 },
+  winter: { after: "country", stars: 12 },
+  city: { after: "winter", stars: 10 },
+  night: { after: "city", stars: 12 },
+  coast: { after: "night", stars: 10 },
+  strip: { after: "island", stars: 12 },
+  peak: { after: "winter", stars: 12 },
+  freight: { after: "night", stars: 12 },
+  mega: { after: "coast", stars: 15 },
+};
+/** The airport a player usually goes on to from this one. */
+export const NEXT_AIRPORT: Record<string, string> = { island: "country", strip: "country", country: "winter", winter: "city", peak: "city", city: "night", night: "coast", freight: "coast", coast: "mega" };
 
 /**
  * Meridian International, the co-op airport: it is built with more gates the more players share

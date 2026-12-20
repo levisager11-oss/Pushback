@@ -20,6 +20,8 @@ export interface WaveOpts {
   fault?: number;
   /** Share of cargo flights (they need loading and fuel only). */
   cargo?: number;
+  /** Jobs of a cargo flight ("g" if not set; "gk" where container trains bring the next load). */
+  cargoJobs?: string;
   /** Special flights, placed at these positions in the wave. */
   specials?: Record<number, Special>;
   wave?: number;
@@ -52,7 +54,7 @@ export function genWave(rnd: () => number, o: WaveOpts): FlightSpec[] {
     } else {
       spec.size = sizes[Math.floor(rnd() * sizes.length)] as Size;
       const cargo = rnd() < (o.cargo ?? 0);
-      let jobs = cargo ? "g" : o.jobs;
+      let jobs = cargo ? (o.cargoJobs ?? "g") : o.jobs;
       for (const [letter, share] of Object.entries(o.some ?? {})) {
         if (cargo && letter !== "f") continue;
         if (rnd() < share) jobs += letter;
@@ -108,6 +110,7 @@ export function profileWave(
     quick: wave >= 3 ? 0.15 : 0,
     fault: def.jobs.includes("repair") && (!jobs || jobs.includes("r")) && wave >= 1 ? 0.12 : 0,
     cargo: p.cargo,
+    cargoJobs: p.cargoJobs,
     specials,
     wave,
   });

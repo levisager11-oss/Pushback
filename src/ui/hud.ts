@@ -2,9 +2,12 @@
 
 import { JOB_COLOR, svg, type IconName } from "../render/icons";
 import { AIRPORTS, fits } from "../sim/airport";
-import { AIRLINES, HOLDOVER, canAssign, jobBlock, jobOf, multiplier, queuePlace, serviceDone } from "../sim/sim";
+import { AIRLINES, canAssign, canPlough, gusting, holdoverOf, jobBlock, jobOf, multiplier, ploughOut, queuePlace, runwayShut, serviceDone } from "../sim/sim";
 import type { Flight, Job, JobType, State } from "../sim/types";
-import { T } from "../strings";
+import { T, fmt } from "../strings";
+
+/** `sel` for the airport's own card (the same value as OPS in game.ts). */
+const OPS = -2;
 
 export interface HudHost {
   state: State;
@@ -15,6 +18,8 @@ export interface HudHost {
   job(type: JobType): void;
   togglePause(): void;
   openMenu(): void;
+  /** Call the snow plough. */
+  plough(): void;
   /** Co-op: the planes teammates have picked. */
   marks?: { id: number; color: string }[];
 }
@@ -53,6 +58,7 @@ export class Hud {
   private lastScore = -1;
   private lastMult = -1;
   private order = "";
+  private opsCard: Card | null = null;
 
   constructor(private host: HudHost) {
     this.top = el("header", "top");
@@ -74,14 +80,16 @@ export class Hud {
     };
     this.actions = el("div", "actions");
     this.actions.onclick = (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>("[data-job],[data-gate]");
+      const b = (e.target as HTMLElement).closest<HTMLElement>("[data-job],[data-gate],[data-ops]");
       if (!b) return;
-      if (b.dataset.job) host.job(b.dataset.job as JobType);
+      if (b.dataset.ops) host.plough();
+      else if (b.dataset.job) host.job(b.dataset.job as JobType);
       else host.assign(Number(b.dataset.gate));
     };
   }
 
   cardOf(id: number): HTMLElement | null {
+    if (id === OPS) return this.opsCard?.el ?? null;
     return this.cards.get(id)?.el ?? null;
   }
 
@@ -99,7 +107,7 @@ export class Hud {
     }
     if (state.score !== this.lastScore) {
       this.lastScore = state.score;
-      this.score.textContent = state.score.toLocaleString("en");
+      this.score.textContent = fmt(state.score);
       this.score.classList.remove("bump");
       void this.score.offsetWidth;
       this.score.classList.add("bump");
@@ -124,6 +132,89 @@ export class Hud {
     }
     this.updateStrip(state);
     this.updateActions(state);
+  }
+
+  /** The airport's card: the island's fuel, ferry and gusts, or the snow on the runway. */
+  private updateOps(state: State): void {
+    const o = state.ops;
+    if (!o) return;
+    const def = AIRPORTS[state.airport];
+    let c = this.opsCard;
+    if (!c) {
+      const e = el("button", "card opscard");
+      e.dataset.id = String(OPS);
+      e.innerHTML = `<i class="stripe"></i><b class="call"></b><span class="tm"></span><span class="sub"></span><span class="bar"><i></i></span><span class="who"></span>`;
+      c = this.opsCard = { el: e, tm: e.querySelector(".tm")!, sub: e.querySelector(".sub")!, pips: e, bar: e.querySelector(".bar i")!, who: e.querySelector(".who")!, sig: "" };
+    }
+    const shut = runwayShut(state, false);
+    let call = "";
+    let tm = "";
+    let sub = "";
+    let tone = "";
+    let bar = 0;
+    if (o.snow !== undefined) {
+      call = T.ops.runway;
+      tm = `${svg("deice")}${Math.round(o.snow * 100)}%`;
+      sub = shut ? T.ops.shut : this.ploughText(state);
+      tone = shut ? "bad" : o.snow >= 0.5 ? "warn" : "";
+      bar = o.snow;
+    } else {
+      if (def.ferry && o.fuel !== undefined) {
+        call = T.ops.tank(o.fuel, def.ferry.tank);
+        const last = (o.ferry ?? 0) - def.ferry.every;
+        sub = state.t < last + 8 ? T.ops.docked : T.ops.ferryAt(Math.max(0, Math.ceil((o.ferry ?? 0) - state.t)));
+        bar = o.fuel / def.ferry.tank;
+        // Only a worry once a truck is standing dry, waiting for the ferry.
+        tone = o.fuel < 1 && state.vehicles.some((v) => v.type === "fuel" && v.st === "refill" && v.load === 0) ? "warn" : "";
+      }
+      if (o.gustAt !== undefined) {
+        const now = gusting(state);
+        const left = Math.max(0, Math.ceil((now ? o.gustEnd! : o.gustAt) - state.t));
+        tm = `${svg("wind")}${left}`;
+        if (now || shut) tone = "bad";
+        else if (left <= 10) tone = "warn";
+      }
+    }
+    const sig = `${call}|${tm}|${sub}|${tone}|${this.host.sel === OPS}`;
+    if (sig !== c.sig) {
+      c.sig = sig;
+      c.el.className = `card opscard ${tone} ${this.host.sel === OPS ? "sel" : ""}`;
+      c.el.querySelector(".call")!.textContent = call;
+      c.tm.innerHTML = tm;
+      c.sub.textContent = sub;
+    }
+    c.bar.style.width = `${Math.round(bar * 100)}%`;
+    if (this.strip.firstChild !== c.el) this.strip.prepend(c.el);
+  }
+
+  private ploughText(state: State): string {
+    const v = state.vehicles.find((x) => x.type === "plough");
+    if (state.ops?.plough) return T.ops.ploughState.queued;
+    if (v?.st === "toJob" || v?.st === "working") return T.ops.ploughState.out;
+    if (v?.st === "toDepot") return T.ops.ploughState.back;
+    return T.ops.open;
+  }
+
+  /** The actions for the airport's card: call the plough, or what the island's tank and the wind are doing. */
+  private opsHtml(state: State): string {
+    const o = state.ops!;
+    const def = AIRPORTS[state.airport];
+    const shut = runwayShut(state, false);
+    const head = `<div class="selinfo"><i class="dot" style="background:${shut ? "#e5484d" : "#22b573"}"></i><b>${T.ops.runway}</b><span class="who">${shut ? T.ops.shut : T.ops.open}</span><em class="when"></em></div>`;
+    if (o.snow !== undefined) {
+      const out = ploughOut(state);
+      const small = o.plough ? T.ops.ploughState.queued : out ? T.ops.ploughState.out : state.vehicles.some((v) => v.type === "plough" && v.st === "toDepot") ? T.ops.ploughState.back : T.ops.ploughState.todo;
+      const st = o.plough ? "queued" : out ? "working" : "todo";
+      const btn = `<button class="act job st-${st} ${canPlough(state) && o.snow >= 0.5 ? "go" : ""}" data-ops="plough" style="--c:${JOB_COLOR.plough}" ${canPlough(state) ? "" : "disabled"}><span class="fill"></span>${svg("plough")}<b>${T.ops.plough}</b><small>${small}</small></button>`;
+      return `${head}<div class="acts" data-kind="jobs">${btn}</div>`;
+    }
+    const rows: string[] = [];
+    if (def.ferry && o.fuel !== undefined) rows.push(`${svg("fuel")}<b>${T.ops.tank(o.fuel, def.ferry.tank)}</b> · ${T.ops.ferryAt(Math.max(0, Math.ceil((o.ferry ?? 0) - state.t)))}`);
+    if (o.gustAt !== undefined) {
+      const now = gusting(state);
+      rows.push(`${svg("wind")}<b>${now ? T.ops.gustNow(Math.ceil(o.gustEnd! - state.t)) : T.ops.gustIn(Math.max(0, Math.ceil(o.gustAt - state.t)))}</b>`);
+    }
+    return `${head}<div class="opsinfo">${rows.map((r) => `<p>${r}</p>`).join("")}<small>${T.ops.tankNote}</small></div>`;
   }
 
   private updateStrip(state: State): void {
@@ -186,9 +277,20 @@ export class Hud {
       this.order = order;
       for (const f of show) this.strip.append(this.cards.get(f.id)!.el);
     }
+    this.updateOps(state);
   }
 
   private updateActions(state: State): void {
+    if (this.host.sel === OPS && state.ops) {
+      const o = state.ops;
+      // The countdowns change every second: rebuild then (the panel has no fill bars to keep).
+      const sig = `ops|${o.fuel}|${Math.ceil((o.ferry ?? 0) - state.t)}|${Math.ceil((o.gustAt ?? 0) - state.t)}|${gusting(state)}|${o.plough}|${ploughOut(state)}|${runwayShut(state, false)}|${o.snow !== undefined && o.snow >= 0.5}|${state.vehicles.map((v) => (v.type === "plough" ? v.st : "")).join("")}`;
+      if (sig !== this.actSig) {
+        this.actSig = sig;
+        this.actions.innerHTML = this.opsHtml(state);
+      }
+      return;
+    }
     const f = this.host.sel >= 0 ? state.flights[this.host.sel] : null;
     const def = AIRPORTS[state.airport];
     let sig = "none";
@@ -217,7 +319,7 @@ export class Hud {
       } else if (j.type === "deice" && j.st === "done" && jobOf(f, "pushback")!.st === "todo") {
         // Show how long the de-icing still holds.
         const small = this.actions.querySelector<HTMLElement>('[data-job="deice"] small');
-        const txt = T.jobState.holds(Math.max(0, Math.ceil(HOLDOVER - (state.t - j.doneAt))));
+        const txt = T.jobState.holds(Math.max(0, Math.ceil(holdoverOf(state) - (state.t - j.doneAt))));
         if (small && small.textContent !== txt) small.textContent = txt;
       }
     }
@@ -235,14 +337,14 @@ export class Hud {
       if (block === "notready") small = T.jobState.locked;
       else if (block === "afterCabin") small = T.jobState.afterCabin;
       else if (block === "notParked" || block === "gettingOff") small = T.jobState.notParked;
-      else small = j.type === "pax" ? T.jobState.board : T.jobState.todo;
-      go = !block && (j.type === "pushback" || j.type === "pax") && f.st === "atGate";
+      else small = j.type === "pax" || (j.type === "bus" && j.phase === 1) ? T.jobState.board : T.jobState.todo;
+      go = !block && (j.type === "pushback" || j.type === "pax" || (j.type === "bus" && j.phase === 1)) && f.st === "atGate";
     } else if (j.st === "queued") {
       small = rush ? T.jobState.rush : T.jobState.queued(1);
       off = !rush;
     } else if (j.st === "working") {
       if (j.type === "pushback" && j.t >= j.dur) small = T.jobState.lane;
-      else if (j.type === "pax") small = j.phase === 0 ? T.jobState.gettingOff : T.jobState.boarding;
+      else if (j.type === "pax" || j.type === "bus") small = j.phase === 0 ? T.jobState.gettingOff : T.jobState.boarding;
       else small = T.jobState.working;
     } else small = T.jobState[j.st as "enroute" | "ready" | "done"];
     return { small, off, rush, icon: j.st === "done" ? "check" : rush ? "bolt" : (j.type as IconName), go };
@@ -258,8 +360,8 @@ export class Hud {
         .filter((g) => state.gates[g.id].open)
         .map((g) => {
           const ok = canAssign(state, f, g.id);
-          const small = !fits(f.size, g.size) ? T.gateFits[g.size] : g.airline === f.airline ? T.homeFloat : def.gates.some((x) => x.size !== "S") ? T.gateFits[g.size] : T.gate(g.label);
-          return `<button class="act gate ${g.airline === f.airline && ok ? "home" : ""}" data-gate="${g.id}" ${ok ? "" : "disabled"}><b>${g.label}</b><small>${small}</small></button>`;
+          const small = !fits(f.size, g.size) ? T.gateFits[g.size] : g.airline === f.airline ? T.homeFloat : g.remote ? T.remote : def.gates.some((x) => x.size !== "S") ? T.gateFits[g.size] : T.gate(g.label);
+          return `<button class="act gate ${g.airline === f.airline && ok ? "home" : ""} ${g.remote ? "remote" : ""}" data-gate="${g.id}" ${ok ? "" : "disabled"}><b>${g.label}</b><small>${small}</small></button>`;
         })
         .join("");
       return `${head}<div class="acts gates" data-kind="gates">${gates}</div>`;

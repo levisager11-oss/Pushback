@@ -16,18 +16,21 @@ export interface Upgrade {
   price: (level: number) => number;
 }
 
-const TIER = [1, 1.600, 2.200, 3, 3.600, 4.500];
+// In the order of AIRPORT_LIST: the six first airports, then Tern Rock, Kestrel Peak, Gantry Point and Twin Crowns.
+const TIER = [1, 1.600, 2.200, 3, 3.600, 4.500, 1.400, 2.800, 4, 5.200];
 const tierOf = (airport: string) => TIER[AIRPORT_LIST.findIndex((a) => a.id === airport)] ?? 1;
 const round = (n: number) => Math.round(n / 50) * 50;
 
-const VEH_ICON: Record<VehicleType, IconName> = { bags: "bags", loader: "cargo", fuel: "fuel", catering: "catering", clean: "clean", mech: "repair", deice: "deice", tug: "pushback" };
-const BIG = ["city", "night", "coast"];
+const VEH_ICON: Record<VehicleType, IconName> = { bags: "bags", loader: "cargo", dolly: "uld", fuel: "fuel", catering: "catering", bus: "bus", clean: "clean", mech: "repair", deice: "deice", tug: "pushback", plough: "plough" };
+const BIG = ["city", "night", "coast", "freight", "mega"];
 
 export function airportUpgrades(airport: string): Upgrade[] {
   const def = AIRPORTS[airport];
   const t = tierOf(airport);
   const list: Upgrade[] = [];
   for (const type of Object.keys(def.depot) as VehicleType[]) {
+    // One plough per runway: there is nothing to buy.
+    if (type === "plough") continue;
     list.push({ id: `${airport}:veh.${type}`, key: `veh.${type}`, icon: VEH_ICON[type], max: 2, price: (l) => round(1200 * t * (l + 1)) });
   }
   list.push({ id: `${airport}:gate`, key: "gate", icon: "plane", max: 2, price: (l) => round(3500 * t * (l + 1)) });
@@ -72,9 +75,9 @@ export function simOptsFor(save: Save, airport: string): SimOpts {
   const speed = (jobs: JobType[], k: string, per: number) => {
     for (const j of jobs) mods.work[j] = (mods.work[j] ?? 1) * (1 + per * co(k));
   };
-  speed(["bags", "cargo"], "ramp", 0.12);
+  speed(["bags", "cargo", "uld"], "ramp", 0.12);
   speed(["fuel"], "pumps", 0.12);
-  speed(["catering", "clean", "pax"], "cabin", 0.12);
+  speed(["catering", "clean", "pax", "bus"], "cabin", 0.12);
   speed(["repair"], "mech", 0.4);
   speed(["deice"], "fluid", 0.25);
   if (ap("bridge")) mods.work.pax = (mods.work.pax ?? 1) * 1.4;
@@ -84,7 +87,7 @@ export function simOptsFor(save: Save, airport: string): SimOpts {
   mods.autoTug = co("autotug") > 0;
   mods.depot2 = ap("depot2") > 0;
   const fleet: Fleet = {};
-  for (const type of Object.keys(def.depot) as VehicleType[]) fleet[type] = ap(`veh.${type}`);
+  for (const type of Object.keys(def.depot) as VehicleType[]) if (type !== "plough") fleet[type] = ap(`veh.${type}`);
   return { mods, extra: { gates: ap("gate"), hold: ap("hold"), fleet } };
 }
 

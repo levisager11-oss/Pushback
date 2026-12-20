@@ -151,6 +151,9 @@ const VCOL: Record<VehicleType, { main: string; dark: string; light: string }> =
   mech: { main: "#7c8794", dark: "#4f5964", light: "#ffd34d" },
   deice: { main: "#4f93f0", dark: "#2f66b8", light: "#e3f0ff" },
   loader: { main: "#d6409f", dark: "#9c2470", light: "#ffd9ef" },
+  dolly: { main: "#c2410c", dark: "#7c2d12", light: "#fed7aa" },
+  bus: { main: "#0284c7", dark: "#075985", light: "#e0f2fe" },
+  plough: { main: "#ea580c", dark: "#9a3412", light: "#ffedd5" },
 };
 
 export function drawVehicle(ctx: CanvasRenderingContext2D, type: VehicleType, x: number, y: number, a: number, scale: number, busy: boolean, time: number): void {
@@ -174,7 +177,15 @@ export function drawVehicle(ctx: CanvasRenderingContext2D, type: VehicleType, x:
     box(-8, -6.500, 13, 13, 2, "#14283c");
     box(-23, -6.500, 13, 13, 2, "#14283c");
   } else if (type === "tug") box(-13, -10, 26, 20, 4, "#14283c");
-  else box(-20, -9.500, 40, 19, 4, "#14283c");
+  else if (type === "dolly") {
+    box(9, -7.500, 13, 15, 3, "#14283c");
+    box(-11, -9, 17, 18, 2, "#14283c");
+    box(-31, -9, 17, 18, 2, "#14283c");
+  } else if (type === "bus") box(-25, -9.500, 50, 19, 5, "#14283c");
+  else if (type === "plough") {
+    box(-15, -9, 32, 18, 4, "#14283c");
+    box(18, -17, 6, 34, 2, "#14283c");
+  } else box(-20, -9.500, 40, 19, 4, "#14283c");
   ctx.restore();
 
   if (type === "fuel") {
@@ -235,6 +246,49 @@ export function drawVehicle(ctx: CanvasRenderingContext2D, type: VehicleType, x:
     box(-14, -5, 16, 10, 1.500, c.main);
     box(11, -8, 9, 16, 2.500, c.main);
     box(15, -5.500, 3.500, 11, 1.500, "#cfe6ff");
+  } else if (type === "dolly") {
+    // A tractor pulling two flat carts with a container each.
+    ctx.strokeStyle = "#5b6b7c";
+    ctx.lineWidth = 1.600;
+    ctx.beginPath();
+    ctx.moveTo(-26, 0);
+    ctx.lineTo(10, 0);
+    ctx.stroke();
+    box(9, -7.500, 13, 15, 3, c.main);
+    box(16.500, -5, 4, 10, 1.500, "#cfe6ff");
+    for (const bx of [-11, -31]) {
+      box(bx, -9, 17, 18, 2, "#6b7280");
+      box(bx + 1.500, -7.500, 14, 15, 1.500, bx === -11 ? c.light : "#fde68a");
+      ctx.fillStyle = "rgba(124,45,18,.35)";
+      for (let k = 0; k < 3; k++) ctx.fillRect(bx + 4 + k * 4, -7.500, 1.300, 15);
+    }
+  } else if (type === "bus") {
+    // An apron bus: long, with windows down both sides.
+    box(-24, -9, 48, 18, 5, c.main);
+    box(-21, -6.500, 37, 13, 3, c.light);
+    ctx.fillStyle = c.main;
+    for (let k = -14; k < 16; k += 7.500) ctx.fillRect(k, -6.500, 1.500, 13);
+    box(18, -7, 4, 14, 1.500, "#cfe6ff");
+  } else if (type === "plough") {
+    // A truck with a wide blade, angled to throw the snow aside.
+    box(-15, -8.500, 22, 17, 3, c.main);
+    box(-12, -5.500, 15, 11, 2, c.dark);
+    box(6, -8, 10, 16, 3, c.main);
+    box(11, -6, 3.500, 12, 1.500, "#cfe6ff");
+    ctx.save();
+    ctx.translate(21, 0);
+    ctx.rotate(-0.18);
+    box(-2.500, -17, 5, 34, 2, "#f3f4f6");
+    box(-2.500, -17, 5, 34, 2, "rgba(234,88,12,.35)");
+    ctx.restore();
+    ctx.strokeStyle = c.dark;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(16, -4);
+    ctx.lineTo(19, -4);
+    ctx.moveTo(16, 4);
+    ctx.lineTo(19, 4);
+    ctx.stroke();
   } else {
     box(-13, -10, 26, 20, 4, c.main);
     box(-6, -6, 12, 12, 3, c.dark);

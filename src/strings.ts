@@ -1,11 +1,33 @@
-// Every text players see, in one place, so another language can be added later.
+// Every text players see, in English and German. The German texts are in strings-de.ts.
 
 import type { Card } from "./modes";
 import type { Bonus, JobType, VehicleType } from "./sim/types";
+import { DE } from "./strings-de";
 
+/** The player's language: picked in the settings, else the browser's. */
+export const LANG: "en" | "de" = (() => {
+  try {
+    const set = localStorage.getItem("pushback.lang");
+    if (set === "en" || set === "de") return set;
+  } catch {
+    // No storage: go by the browser.
+  }
+  return typeof navigator !== "undefined" && /^de\b/i.test(navigator.language ?? "") ? "de" : "en";
+})();
+
+export function setLang(lang: "en" | "de"): void {
+  try {
+    localStorage.setItem("pushback.lang", lang);
+  } catch {
+    // Can't keep it: the browser's language stays.
+  }
+}
+
+/** Numbers as players read them in their language. */
+export const fmt = (v: number) => v.toLocaleString(LANG === "de" ? "de-DE" : "en");
 const n = (v: number) => v.toLocaleString("en");
 
-export const T = {
+const EN = {
   title: "Pushback",
   tagline: "Every plane out on time.",
   play: "Play",
@@ -32,8 +54,20 @@ export const T = {
   flights: (c: number) => `${c} flights`,
   best: (v: number) => `Best ${n(v)}`,
   wave: (w: number) => `Wave ${w}`,
-  job: { bags: "Bags", cargo: "Cargo", fuel: "Fuel", catering: "Catering", pax: "Boarding", clean: "Cleaning", repair: "Repair", deice: "De-icing", pushback: "Pushback" } as Record<JobType, string>,
-  vehicle: { bags: "Baggage cart", loader: "Cargo loader", fuel: "Fuel truck", catering: "Catering truck", clean: "Cleaning crew", mech: "Mechanic", deice: "De-icing truck", tug: "Tug" } as Record<VehicleType, string>,
+  job: { bags: "Bags", cargo: "Cargo", uld: "Containers", fuel: "Fuel", catering: "Catering", pax: "Boarding", bus: "Bus", clean: "Cleaning", repair: "Repair", deice: "De-icing", pushback: "Pushback" } as Record<JobType, string>,
+  vehicle: {
+    bags: "Baggage cart",
+    loader: "Cargo loader",
+    dolly: "Container train",
+    fuel: "Fuel truck",
+    catering: "Catering truck",
+    bus: "Apron bus",
+    clean: "Cleaning crew",
+    mech: "Mechanic",
+    deice: "De-icing truck",
+    tug: "Tug",
+    plough: "Snow plough",
+  } as Record<VehicleType, string>,
   jobState: {
     todo: "Tap to order",
     board: "Tap to board",
@@ -54,6 +88,7 @@ export const T = {
   nothing: "Tap a plane or a flight card",
   gate: (label: string) => `Gate ${label}`,
   gateFits: { S: "Small", M: "Medium", L: "Large" } as Record<string, string>,
+  remote: "Remote · bus",
   status: { holding: "Needs a gate", ready: "Ready to go" },
   tag: { early: "Early", late: "Delayed", quick: "Quick turn", vip: "Private jet", med: "Rescue flight", cargo: "Cargo" },
   departsIn: (s: number) => `Departs in ${s}s`,
@@ -109,6 +144,10 @@ export const T = {
     city: "A busy hub with faults, private jets and wide-bodies.",
     night: "Cargo through the night, on tight schedules.",
     coast: "The big one. Everything at once.",
+    strip: "A tiny island. Fuel comes by ferry, gusts shut the runway.",
+    peak: "Deep snow, short days. Keep the runway ploughed.",
+    freight: "Freighters at night: loaders and container trains.",
+    mega: "The mega hub: two terminals, buses, long-haul rushes.",
   } as Record<string, string>,
   chief: "Chief Rana",
   brief: {
@@ -152,6 +191,27 @@ export const T = {
     "coast-6": "Aldera is your biggest customer here. Its gates are marked. Use them.",
     "coast-7": "Holiday peak. Six gates open and not a quiet minute.",
     "coast-8": "This is the one they'll talk about. Every gate, every truck, every second. Good luck, Chief.",
+    "strip-1": "Tern Rock has three stands and no fuel of its own. The ferry fills the tank, the truck fills up there. Watch the gauge.",
+    "strip-2": "The wind is up. When a gust comes the runway shuts for a few seconds. Push your planes out before it hits.",
+    "strip-3": "Everyone wants fuel today. If the tank runs dry, the truck waits for the next ferry. Fuel the planes that leave first.",
+    "strip-4": "Squalls and a messy timetable. Three stands, so every second at a stand counts.",
+    "strip-5": "The last ferry of the season. Eighteen flights, three stands, and the wind won't let up.",
+    "peak-1": "Welcome to Kestrel Peak. Snow settles on the runway, and when it's covered, nothing lands or leaves. Send the plough in time.",
+    "peak-2": "Up here de-icing only holds for 22 seconds. Have the tug ready before the spray is done.",
+    "peak-3": "Avalanche watch on the pass. More flights, two de-icers, and the plough still has to fit between landings.",
+    "peak-4": "Ski season. Full planes, quick turns, and the snow keeps coming.",
+    "peak-5": "The sun sets early in the mountains. Get everyone out before the last light goes.",
+    "freight-1": "Gantry Point runs freighters through the night. The loader takes the cargo off, then a container train brings the next load.",
+    "freight-2": "Heavy lifters today. Two container trains, and the big stands for the big freighters.",
+    "freight-3": "Express parcels: quick turns. Call the containers early so the train is waiting.",
+    "freight-4": "These old freighters break. Keep the mechanic moving and the trains rolling.",
+    "freight-5": "The busiest night of the year. Six stands, eighteen freighters. Make it run like clockwork.",
+    "mega-1": "Twin Crowns: two terminals and remote stands. Out there nobody walks: a bus takes passengers off and brings the next ones.",
+    "mega-2": "More remote stands, a second bus. Keep the terminal gates for the planes that need them most.",
+    "mega-3": "Long-haul rush: wide-bodies arrive in bunches. Plan your big stands before they land.",
+    "mega-4": "Faults out at the far stands. The mechanic has a long way to drive.",
+    "mega-5": "Crown Atlantic's biggest day, with private jets and a rescue flight in the mix.",
+    "mega-6": "The crowning rush. Every stand, every bus, every truck. This is what you trained for, Chief.",
   } as Record<string, string>,
   /** What is new in a shift, shown in the briefing. */
   news: {
@@ -168,6 +228,13 @@ export const T = {
     "city-4": ["wide"],
     "city-5": ["med"],
     "night-1": ["cargo"],
+    "strip-1": ["ferry"],
+    "strip-2": ["gusts"],
+    "peak-1": ["plough", "dusk"],
+    "peak-2": ["quickice"],
+    "freight-1": ["uld"],
+    "mega-1": ["remote"],
+    "mega-3": ["rush"],
   } as Record<string, string[]>,
   newText: {
     bags: "Bags: one cart per plane, then back to the terminal to unload.",
@@ -184,8 +251,16 @@ export const T = {
     wide: "Wide-bodies: large gates only. Fuel trucks empty fast.",
     med: "Rescue flights: they divert after 20 seconds of circling.",
     cargo: "Cargo: the loader does one plane per trip.",
+    ferry: "Ferry: the island's tank holds four truck loads. The ferry brings three more every 50 seconds.",
+    gusts: "Gusts: the runway shuts for a few seconds. The card on the left counts down to the next one.",
+    plough: "Snow plough: tap the runway or its card, then Plough. The runway is shut while it sweeps.",
+    dusk: "Short days: it gets dark as the shift goes on.",
+    quickice: "Thin air: de-icing holds for 22 seconds here, not 30.",
+    uld: "Containers: after unloading, a container train brings the next load. One plane per trip.",
+    remote: "Remote stands: no terminal, so a bus takes the passengers off and brings the next ones.",
+    rush: "Long-haul rush: wide-bodies arrive close together. They need large stands and lots of fuel.",
   } as Record<string, string>,
-  newIcon: { sizes: "plane", airlines: "star", vip: "star", wide: "plane", med: "med" } as Record<string, string>,
+  newIcon: { sizes: "plane", airlines: "star", vip: "star", wide: "plane", med: "med", ferry: "fuel", gusts: "wind", dusk: "clock", quickice: "deice", remote: "bus", rush: "plane" } as Record<string, string>,
   airlineSay: {
     perfect: ["Flawless. Our crews are asking for you by name.", "Every flight on time. We'll remember this."],
     good: ["Solid work out there. Almost perfect.", "Good shift. A few minutes to win back next time."],
@@ -220,7 +295,52 @@ export const T = {
     med: "A rescue flight. It can only circle for 20 seconds: give it a gate first.",
     cargo: "Freighters only need loading and fuel. A loader carries one plane's cargo per trip.",
     mixed: "Passenger planes and freighters need different trucks. Check the dots on each card.",
+    ferry: "This gauge is the island's fuel tank. Each block is one truck load. The ferry tops it up.",
+    ferryDry: "The tank is dry. The fuel truck waits for the ferry: fuel the planes that leave first.",
+    gust: "A gust is coming. While it blows nothing lands or takes off, so push out what's ready.",
+    plough: "Snow is piling up on the runway. Tap this card, then Plough, before it closes.",
+    ploughBtn: "Send the plough. It waits until no plane is on the runway.",
+    quickice: "De-iced! Up here it only holds for 22 seconds. Push back now.",
+    uld: "Call the container train once the loader is at work. It can only load when the plane is empty, and a waiting train helps nobody.",
+    remote: "R stands are remote: passengers go by bus there. Order the bus to get them off, and again to board.",
+    busBack: "Cabin ready. Call the bus again to bring the next passengers out.",
+    rush: "A rush of long-haul jets is on its way. Keep your large stands free for them.",
   },
+  ops: {
+    title: "Airport",
+    runway: "Runway",
+    open: "Open",
+    shut: "Closed",
+    tank: (got: number, of: number) => `Fuel ${got}/${of}`,
+    ferryIn: "Fuel delivered",
+    ferryAt: (s: number) => `Ferry in ${s}s`,
+    docked: "Ferry is in",
+    gustIn: (s: number) => `Gust in ${s}s`,
+    gustNow: (s: number) => `Gust: ${s}s`,
+    gustSoon: "Gust coming",
+    snow: (p: number) => `Snow ${p}%`,
+    snowed: "Runway snowed in",
+    cleared: "Runway clear",
+    plough: "Plough",
+    ploughState: { todo: "Tap to clear", queued: "Waits for the runway", out: "Sweeping", back: "Driving back" } as Record<string, string>,
+    tankNote: "Fuel trucks fill up from this tank.",
+  },
+  daily: {
+    title: "Daily shift",
+    sub: (where: string) => `Today at ${where}`,
+    note: "The same shift for every player today, with the standard trucks and no upgrades. A new one comes at midnight (UTC).",
+    locked: "Not open for you yet: today you get a first look.",
+    best: "Today's best",
+    played: (n: number) => (n === 1 ? "Played once today" : `Played ${n} times today`),
+    flights: (c: number) => `${c} flights`,
+  },
+  badgeEarned: "Badge earned",
+  opened: (name: string) => `${name} is open`,
+  newTag: "New",
+  /** Names of shifts and modes in the player's language (English: as they are). */
+  names: {} as Record<string, string>,
+  /** Badges in the player's language (English: as in achievements.ts). */
+  badges: {} as Record<string, [string, string]>,
   hub: {
     endless: "Endless shift",
     endlessSub: "How long can you keep up?",
@@ -231,6 +351,7 @@ export const T = {
     settings: "Settings",
     needIsland: "Pass shift 3 at Sola Cay first",
     coop: "Multiplayer",
+    daily: "Daily shift",
   },
   shop: {
     title: "Upgrades",
@@ -318,6 +439,8 @@ export const T = {
     speedNote: "Relaxed runs the clock at three quarters, and scores then stay off the high-score lists. A change applies from the next shift.",
     lefty: "Left-hand mode",
     leftyNote: "Mirrors the buttons.",
+    lang: "Language",
+    langNote: "The game starts again in the new language.",
   },
   logbook: {
     title: "Logbook",
@@ -330,6 +453,7 @@ export const T = {
     endlessStd: "Endless, standard kit",
     endlessOwn: "Endless, your airport",
     wave: "Furthest wave",
+    daily: "Daily shifts",
     badges: "Badges",
   },
   coop: {
@@ -396,8 +520,16 @@ export const T = {
     fault: (c: string) => `${c}: we have a technical fault.`,
     vip: (c: string) => `${c}: private flight inbound, short stay.`,
     med: (c: string) => `${c}: rescue flight, requesting priority.`,
+    gust: "Tower: strong gusts, runway closing.",
+    snow: "Tower: runway closed, snow.",
+    plough: "Plough, cleared onto the runway.",
   },
 };
+
+export type Texts = typeof EN;
+export const T: Texts = LANG === "de" ? DE : EN;
+/** A shift's or mode's name in the player's language. */
+export const nameOf = (en: string) => T.names[en] ?? en;
 
 export function cardText(c: Card): { title: string; sub: string } {
   const e = T.endless.cards;

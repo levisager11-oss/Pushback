@@ -47,6 +47,8 @@ export interface Save {
   coopStars: Record<string, number>;
   coopBest: Record<string, number>;
   name: string;
+  /** The daily shift: the day of the last one played, its best score that day, plays that day, and days played in all. */
+  daily: { day: number; best: number; plays: number; days: number };
 }
 
 const KEY = "pushback.save";
@@ -68,6 +70,7 @@ const fresh = (): Save => ({
   coopStars: {},
   coopBest: {},
   name: "",
+  daily: { day: 0, best: 0, plays: 0, days: 0 },
 });
 
 export function loadSave(): Save {
@@ -77,7 +80,7 @@ export function loadSave(): Save {
     if (raw) {
       const old = JSON.parse(raw) as Partial<Save>;
       // Saves from earlier versions lack the newer parts: fill them in.
-      return { ...base, ...old, endless: { ...base.endless, ...old.endless }, stats: { ...base.stats, ...old.stats }, set: { ...base.set, ...old.set } };
+      return { ...base, ...old, endless: { ...base.endless, ...old.endless }, stats: { ...base.stats, ...old.stats }, set: { ...base.set, ...old.set }, daily: { ...base.daily, ...old.daily } };
     }
   } catch {
     // No storage (private mode) or a broken save: start fresh.
@@ -93,7 +96,7 @@ export function storeSave(save: Save): void {
   }
 }
 
-export type Mode = "campaign" | "endless" | "endlessOwn" | "free";
+export type Mode = "campaign" | "endless" | "endlessOwn" | "free" | "daily";
 
 /** A shift that was closed in the middle. */
 export interface ShiftSave {

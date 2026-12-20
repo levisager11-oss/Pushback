@@ -37,13 +37,14 @@ export function coopKit(airport: string, players: number): Kit {
   const gates = def.gates.length;
   const fleet: Fleet = {};
   if (isHub(airport)) {
-    const per: Record<VehicleType, number> = { bags: 1.6, loader: 5, fuel: 1.7, catering: 2.3, clean: 1.9, mech: 4, deice: 3, tug: 2.6 };
+    const per: Record<VehicleType, number> = { bags: 1.6, loader: 5, dolly: 5, fuel: 1.7, catering: 2.3, bus: 3, clean: 1.9, mech: 4, deice: 3, tug: 2.6, plough: 99 };
     for (const type of Object.keys(def.depot) as VehicleType[]) fleet[type] = Math.min(room(airport, type), Math.max(1, Math.ceil(gates / per[type])));
     return { gates, holdSlots: 2 + n, fleet };
   }
   const base = baseKit(airport.replace(/-co$/, "")).fleet;
   for (const type of Object.keys(def.depot) as VehicleType[]) {
-    const extra = type === "mech" || type === "loader" ? Math.floor((n - 1) / 2) : n - 1;
+    // One plough is enough for one runway, however many players there are.
+    const extra = type === "plough" ? 0 : type === "mech" || type === "loader" ? Math.floor((n - 1) / 2) : n - 1;
     fleet[type] = Math.min(room(airport, type), Math.min(SLOTS, (base[type] ?? 1) + extra));
   }
   return { gates, holdSlots: 2 + n, fleet };
@@ -66,6 +67,8 @@ function shell(id: string, airport: string, players: number, seed: number, name:
 /** Waves one after the other, each starting a little after the last plane of the one before. */
 function waves(airport: string, players: number, seed: number, count: number, first: number, traffic: Traffic, jobs: string[] | null, spread = COOP_SPREAD): FlightSpec[] {
   const def = AIRPORTS[airport];
+  // A tiny airport's few stands fill up fast: its planes come further apart.
+  if (def.gates.length <= 3) spread *= 1.6;
   const rnd = seeded(seed);
   const scale = waveScale(airport, players);
   let start = 3;

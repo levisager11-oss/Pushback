@@ -25,10 +25,13 @@ import {
 export const JOB_DUR: Record<JobType, Record<Size, number>> = {
   bags: { S: 7, M: 10, L: 14 },
   cargo: { S: 8, M: 12, L: 17 },
+  uld: { S: 6, M: 9, L: 12 },
   fuel: { S: 8, M: 12, L: 17 },
   catering: { S: 6, M: 9, L: 12 },
   // Passengers getting off. Boarding takes BOARD times as long.
   pax: { S: 5, M: 7, L: 10 },
+  // Passengers riding the bus from a remote stand, and back out to it for boarding.
+  bus: { S: 5, M: 7, L: 10 },
   clean: { S: 6, M: 8, L: 11 },
   repair: { S: 12, M: 14, L: 16 },
   deice: { S: 6, M: 8, L: 11 },
@@ -38,17 +41,30 @@ export const JOB_DUR: Record<JobType, Record<Size, number>> = {
 const BOARD = 1.4;
 /** De-icing wears off if the tug isn't called within this many seconds. */
 export const HOLDOVER = 30;
+/** How long de-icing holds at this shift's airport. */
+export const holdoverOf = (state: State) => AIRPORTS[state.airport].holdover ?? HOLDOVER;
 
 export const VEH: Record<VehicleType, { speed: number; cap: number; refill: number; len: number }> = {
   bags: { speed: 150, cap: 1, refill: 2.5, len: 46 },
   loader: { speed: 125, cap: 1, refill: 3, len: 44 },
+  // Container train: one plane's containers per trip, picked up at the cargo shed.
+  dolly: { speed: 115, cap: 1, refill: 4, len: 58 },
   fuel: { speed: 130, cap: 4, refill: 4, len: 40 },
   catering: { speed: 140, cap: 2, refill: 3, len: 38 },
+  // Apron bus: one plane's passengers per trip, let off (or picked up) at the terminal.
+  bus: { speed: 140, cap: 1, refill: 2.5, len: 50 },
   clean: { speed: 160, cap: 99, refill: 0, len: 30 },
   mech: { speed: 165, cap: 99, refill: 0, len: 30 },
   deice: { speed: 125, cap: 4, refill: 4, len: 40 },
   tug: { speed: 125, cap: 99, refill: 0, len: 26 },
+  plough: { speed: 150, cap: 99, refill: 0, len: 36 },
 };
+/** Seconds the plough takes to sweep the runway from end to end. */
+export const SWEEP = 7;
+/** No landing starts this many seconds before a gust (so nobody is on short final when it hits). */
+const GUST_LEAD = 5;
+/** Seconds of warning before a gust. */
+export const GUST_WARN = 10;
 
 /** How many seconds ahead a flight shows on the board. */
 export const LEAD = 16;
@@ -80,6 +96,10 @@ export const AIRLINES: Record<string, Airline> = {
   corvane: { name: "Corvane Cargo", code: "CVN", color: "#e0a526" },
   tallis: { name: "Tallis Jet", code: "TLS", color: "#2b2f3a", mult: 3 },
   medic: { name: "Air Rescue", code: "RSQ", color: "#e5484d", mult: 2 },
+  skerry: { name: "Skerry Hop", code: "SKH", color: "#ec4899" },
+  summit: { name: "Summit Air", code: "SMT", color: "#0e7490" },
+  ironline: { name: "Ironline Freight", code: "IRL", color: "#65a30d" },
+  crown: { name: "Crown Atlantic", code: "CRA", color: "#1e3a8a", mult: 1.5 },
 };
 
 export interface SimOpts {
@@ -103,7 +123,7 @@ export function createSim(shift: ShiftDef, opts: SimOpts = {}): State {
     t: 0,
     flights: [],
     vehicles: [],
-    queues: { bags: [], loader: [], fuel: [], catering: [], clean: [], mech: [], deice: [], tug: [] },
+    queues: emptyQueues(),
     holding: [],
     gates: def.gates.map((g) => ({ open: open.has(g.id), flight: -1 })),
     runway: -1,
@@ -129,14 +149,65 @@ export function createSim(shift: ShiftDef, opts: SimOpts = {}): State {
     earlies: [],
     pausedFor: 0,
     tally: {},
+    ...(def.ferry || def.gusts || def.snow ? { ops: {} } : {}),
     over: "",
   };
+  if (def.ferry) Object.assign(state.ops!, { fuel: def.ferry.tank, ferry: def.ferry.first });
+  if (def.snow) Object.assign(state.ops!, { snow: 0, plough: false });
   addFlights(state, shift.flights);
+  if (def.gusts && !shift.calm) scheduleGust(state, -def.gusts.min * 0.25);
   for (const type of VEHICLE_TYPES) {
     const n = (shift.kit.fleet[type] ?? 0) + (opts.extra?.fleet?.[type] ?? 0);
     for (let i = 0; i < n; i++) addVehicle(state, type);
   }
   return state;
+}
+
+const emptyQueues = (): State["queues"] => Object.fromEntries(VEHICLE_TYPES.map((t) => [t, []])) as unknown as State["queues"];
+
+/**
+ * A state kept by an older version (a shift closed in the middle, before an update): add what it
+ * lacks, so it plays on.
+ */
+export function upgradeState(state: State): State {
+  for (const t of VEHICLE_TYPES) state.queues[t] ??= [];
+  return state;
+}
+
+/** The next gust starts between min and max seconds after `from`. */
+function scheduleGust(state: State, from: number): void {
+  const g = AIRPORTS[state.airport].gusts!;
+  const at = Math.round(from + g.min + rngNext(state) * (g.max - g.min));
+  state.ops!.gustAt = at;
+  state.ops!.gustEnd = at + g.len;
+}
+
+/** Is the runway closed for planes that want to start a landing (or a take-off) now? */
+export function runwayShut(state: State, landing: boolean): boolean {
+  const o = state.ops;
+  if (!o) return false;
+  if ((o.snow ?? 0) >= 1 || ploughOut(state)) return true;
+  if (o.gustAt !== undefined && state.t < o.gustEnd! && state.t >= o.gustAt - (landing ? GUST_LEAD : 0)) return true;
+  return false;
+}
+
+/** The plough is on its way onto the runway or sweeping it. */
+export const ploughOut = (state: State) => state.vehicles.some((v) => v.type === "plough" && (v.st === "toJob" || v.st === "working"));
+
+/** Is a gust blowing right now? */
+export const gusting = (state: State) => !!state.ops && state.ops.gustAt !== undefined && state.t >= state.ops.gustAt && state.t < state.ops.gustEnd!;
+
+/** Can the snow plough be called now? */
+export const canPlough = (state: State) => {
+  const o = state.ops;
+  return !!o && o.snow !== undefined && !o.plough && !ploughOut(state) && state.vehicles.some((v) => v.type === "plough");
+};
+
+/** Call the snow plough (it goes as soon as the runway is free). */
+export function orderPlough(state: State): boolean {
+  if (!canPlough(state)) return false;
+  state.ops!.plough = true;
+  return true;
 }
 
 /** Where a vehicle parks: its slot counts through the first depot, then the second. */
@@ -162,7 +233,9 @@ export function addVehicle(state: State, type: VehicleType): boolean {
   if (slot === undefined) return false;
   const p = def.graph.nodes[homeNode(def, { type, slot })];
   const cap = VEH[type].cap + (state.mods.cap[type] ?? 0);
-  state.vehicles.push({ id: state.vehicles.length, type, slot, st: "idle", x: p.x, y: p.y, a: Math.PI / 2, pts: [], nodes: [], s: 0, load: cap, flight: -1, job: "", t: 0 });
+  // On the island, fuel trucks fill up from the ferry's tank first.
+  const load = type === "fuel" && def.ferry ? 0 : cap;
+  state.vehicles.push({ id: state.vehicles.length, type, slot, st: "idle", x: p.x, y: p.y, a: Math.PI / 2, pts: [], nodes: [], s: 0, load, flight: -1, job: "", t: 0 });
   return true;
 }
 
@@ -185,6 +258,8 @@ export function openGate(state: State): boolean {
 const UNITS: Partial<Record<JobType, Record<Size, number>>> = {
   bags: { S: 1, M: 1, L: 1 },
   cargo: { S: 1, M: 1, L: 1 },
+  uld: { S: 1, M: 1, L: 1 },
+  bus: { S: 1, M: 1, L: 1 },
   fuel: { S: 1, M: 2, L: 3 },
   catering: { S: 1, M: 1, L: 2 },
   deice: { S: 1, M: 2, L: 3 },
@@ -200,7 +275,8 @@ export function addFlights(state: State, specs: FlightSpec[]): void {
   for (const spec of specs) {
     const id = state.flights.length;
     const special = spec.special ?? "";
-    const airline = special === "vip" ? "tallis" : special === "med" ? "medic" : spec.cargo && !spec.airline ? "corvane" : (spec.airline ?? state.airlines[Math.floor(rngNext(state) * state.airlines.length)]);
+    const cargoLine = state.airlines.includes("ironline") ? "ironline" : "corvane";
+    const airline = special === "vip" ? "tallis" : special === "med" ? "medic" : spec.cargo && !spec.airline ? cargoLine : (spec.airline ?? state.airlines[Math.floor(rngNext(state) * state.airlines.length)]);
     const line = AIRLINES[airline];
     let call = "";
     do call = `${line.code} ${100 + Math.floor(rngNext(state) * 800)}`;
@@ -256,12 +332,19 @@ const done = (f: Flight, type: JobType) => {
 const HAS_GATE: Flight["st"][] = ["cleared", "landing", "taxiIn", "atGate"];
 
 /** Has everything happened that this job has to wait for? */
+/** The passengers' job: walking ("pax"), or by bus at a remote stand ("bus"). */
+export const paxJob = (f: Flight) => jobOf(f, "pax") ?? jobOf(f, "bus");
+
 export function prereqOk(f: Flight, type: JobType): boolean {
   if (type === "clean") {
-    const pax = jobOf(f, "pax");
+    const pax = paxJob(f);
     return !pax || pax.phase >= 1;
   }
   if (type === "pax") return done(f, "clean") && done(f, "catering");
+  // The bus takes passengers off at any time, and brings the next ones once the cabin is ready.
+  if (type === "bus") return jobOf(f, "bus")!.phase === 0 || (done(f, "clean") && done(f, "catering"));
+  // Containers go on once the loader has taken the incoming cargo off.
+  if (type === "uld") return done(f, "cargo");
   if (type === "deice") return f.jobs.every((j) => j.type === "deice" || j.type === "pushback" || j.st === "done");
   if (type === "pushback") return serviceDone(f);
   return true;
@@ -276,8 +359,15 @@ export function canAssign(state: State, f: Flight, gate: number): boolean {
 export function assignGate(state: State, flightId: number, gate: number, ev?: Ev[]): boolean {
   const f = state.flights[flightId];
   if (!f || !canAssign(state, f, gate)) return false;
+  const def = AIRPORTS[state.airport];
   f.gate = gate;
   f.st = "cleared";
+  // At a remote stand passengers can't walk: a bus takes them to and from the terminal.
+  const pax = jobOf(f, "pax");
+  if (def.gates[gate].remote && pax) {
+    pax.type = "bus";
+    pax.units = UNITS.bus![f.size];
+  }
   state.gates[gate].flight = f.id;
   state.maxHold = Math.max(state.maxHold, state.t - f.holdSince);
   ev?.push({ k: "assigned", id: f.id });
@@ -297,6 +387,7 @@ export function jobBlock(f: Flight, type: JobType): Block {
     if (job.phase === 0) return "gettingOff";
     return prereqOk(f, "pax") ? "" : "afterCabin";
   }
+  if (type === "bus" && job.phase === 1 && !prereqOk(f, "bus")) return "afterCabin";
   return "";
 }
 
@@ -339,7 +430,8 @@ export function bestGate(state: State, f: Flight): number {
   const def = AIRPORTS[state.airport];
   const free = def.gates.filter((g) => canAssign(state, f, g.id));
   if (!free.length) return -1;
-  const rank = (g: (typeof free)[number]) => (g.airline === f.airline ? -1000 : 0) + (PLANE[g.size].len - PLANE[f.size].len) * 10 + def.arrive(g.id, f.size).total / 100;
+  const rank = (g: (typeof free)[number]) =>
+    (g.airline === f.airline ? -1000 : 0) + (g.remote && jobOf(f, "pax") ? 400 : 0) + (PLANE[g.size].len - PLANE[f.size].len) * 10 + def.arrive(g.id, f.size).total / 100;
   return free.reduce((a, b) => (rank(b) < rank(a) ? b : a)).id;
 }
 
@@ -433,6 +525,7 @@ export function step(state: State, dt: number, ev: Ev[]): void {
   const t = state.t;
   const moving: Flight[] = [];
   let allDone = true;
+  if (state.ops) tickOps(state, def, dt, ev);
 
   for (const f of state.flights) {
     if (FINISHED.includes(f.st)) continue;
@@ -477,9 +570,12 @@ export function step(state: State, dt: number, ev: Ev[]): void {
     if (f.st === "atGate") tickGate(state, f, dt, ev);
   }
 
+  // Gusts, snow or the plough can close the runway: nobody starts a landing or a take-off then.
+  const shutDep = runwayShut(state, false);
+  const shutArr = runwayShut(state, true);
   if (def.depRunway) {
     // Two runways: take-offs on the outer one, landings on the inner one, both at once.
-    if ((state.runway2 ?? -1) < 0) {
+    if ((state.runway2 ?? -1) < 0 && !shutDep) {
       const dep = moving.find((f) => f.st === "holdShort");
       if (dep) {
         state.runway2 = dep.id;
@@ -488,7 +584,7 @@ export function step(state: State, dt: number, ev: Ev[]): void {
         ev.push({ k: "takeoff", id: dep.id });
       }
     }
-    if (state.runway < 0) {
+    if (state.runway < 0 && !shutArr) {
       const id = state.holding.find((h) => state.flights[h].st === "cleared");
       if (id !== undefined) {
         const f = state.flights[id];
@@ -501,13 +597,13 @@ export function step(state: State, dt: number, ev: Ev[]): void {
     }
   } else if (state.runway < 0) {
     // Departures get the runway first; then the plane that has waited longest for it.
-    const dep = moving.find((f) => f.st === "holdShort");
+    const dep = shutDep ? undefined : moving.find((f) => f.st === "holdShort");
     if (dep) {
       state.runway = dep.id;
       dep.st = "takeoff";
       dep.v = 90;
       ev.push({ k: "takeoff", id: dep.id });
-    } else {
+    } else if (!shutArr) {
       const id = state.holding.find((h) => state.flights[h].st === "cleared");
       if (id !== undefined) {
         const f = state.flights[id];
@@ -527,6 +623,26 @@ export function step(state: State, dt: number, ev: Ev[]): void {
   if (allDone && !state.endless && state.flights.length) {
     state.over = "won";
     ev.push({ k: "over", won: true });
+  }
+}
+
+/** The ferry, gusts and snow. */
+function tickOps(state: State, def: AirportDef, dt: number, ev: Ev[]): void {
+  const o = state.ops!;
+  const t = state.t;
+  if (def.ferry && o.ferry !== undefined && t >= o.ferry) {
+    o.fuel = Math.min(def.ferry.tank, (o.fuel ?? 0) + def.ferry.brings);
+    o.ferry += def.ferry.every;
+    ev.push({ k: "ferry" });
+  }
+  if (def.gusts && o.gustAt !== undefined) {
+    if (t >= o.gustAt - GUST_WARN && t - dt < o.gustAt - GUST_WARN) ev.push({ k: "gustSoon" });
+    if (t >= o.gustAt && t - dt < o.gustAt) ev.push({ k: "gust" });
+    if (t >= o.gustEnd!) scheduleGust(state, o.gustEnd!);
+  }
+  if (def.snow && o.snow !== undefined && o.snow < 1 && !ploughOut(state)) {
+    o.snow = Math.min(1, o.snow + dt / def.snow);
+    if (o.snow >= 1) ev.push({ k: "snowed" });
   }
 }
 
@@ -551,7 +667,7 @@ function tickGate(state: State, f: Flight, dt: number, ev: Ev[]): void {
     } else if (job.type === "repair" && job.hidden) {
       job.hidden = false;
       ev.push({ k: "fault", id: f.id });
-    } else if (job.type === "deice" && job.st === "done" && jobOf(f, "pushback")!.st === "todo" && state.t - job.doneAt > HOLDOVER) {
+    } else if (job.type === "deice" && job.st === "done" && jobOf(f, "pushback")!.st === "todo" && state.t - job.doneAt > holdoverOf(state)) {
       job.st = "todo";
       job.t = 0;
       f.readyAt = 0;
@@ -624,7 +740,7 @@ function moveFlight(state: State, def: AirportDef, moving: Flight[], f: Flight, 
       const p = def.taxiOut(f.gate, f.size);
       let s2 = Math.min(p.holdShort, f.s + TAXI * dt);
       // Two runways: wait before crossing the landing runway until it is safe to get across.
-      if (def.depRunway && f.s <= p.cross && s2 > p.cross && !canCross(def, moving, f)) s2 = p.cross;
+      if (def.depRunway && f.s <= p.cross && s2 > p.cross && (!canCross(def, moving, f) || ploughOut(state))) s2 = p.cross;
       if (!blocked(def, moving, f, p, s2)) f.s = s2;
       if (f.s >= p.holdShort) f.st = "holdShort";
       break;
@@ -743,10 +859,60 @@ function sendHome(def: AirportDef, v: Vehicle, prePts: Pt[] = [], preNodes: numb
   v.job = "";
 }
 
+/** The snow plough: waits for the runway to be free, sweeps it end to end, and drives back along its edge. */
+function movePlough(state: State, def: AirportDef, moving: Flight[], v: Vehicle, dt: number, ev: Ev[]): void {
+  const o = state.ops;
+  const pl = def.plough;
+  if (!o || !pl) return;
+  if (v.st === "idle") {
+    if (!o.plough || state.runway >= 0 || (state.runway2 ?? -1) >= 0 || moving.some((f) => f.st === "landing")) return;
+    o.plough = false;
+    v.st = "toJob";
+    v.pts = [{ x: v.x, y: v.y }, pl.start];
+    v.nodes = [-1, -1];
+    v.s = 0;
+    return;
+  }
+  const path = makePath(v.pts);
+  const speed = v.st === "working" ? dist(pl.start, pl.end) / SWEEP : VEH.plough.speed * state.mods.drive;
+  v.s = Math.min(path.total, v.s + speed * dt);
+  const p = pathAt(path, v.s);
+  v.x = p.x;
+  v.y = p.y;
+  v.a = p.a;
+  if (v.s < path.total) return;
+  if (v.st === "toJob") {
+    v.st = "working";
+    v.pts = [pl.start, pl.end];
+    ev.push({ k: "sweep" });
+  } else if (v.st === "working") {
+    o.snow = 0;
+    state.tally.plough = (state.tally.plough ?? 0) + 1;
+    ev.push({ k: "ploughed" });
+    v.st = "toDepot";
+    v.pts = [pl.end, ...pl.back];
+  } else {
+    v.st = "idle";
+    v.pts = [];
+    v.a = Math.PI / 2;
+  }
+  v.nodes = v.pts.map(() => -1);
+  v.s = 0;
+}
+
 function moveVehicle(state: State, def: AirportDef, moving: Flight[], v: Vehicle, dt: number, ev: Ev[]): void {
+  if (v.type === "plough") return movePlough(state, def, moving, v, dt, ev);
   const spec = VEH[v.type];
   const cap = spec.cap + (state.mods.cap[v.type] ?? 0);
-  if (v.st === "idle") return;
+  // The island's fuel trucks fill up from the tank the ferry fills, as far as it holds anything.
+  const ferry = v.type === "fuel" && !!def.ferry && !!state.ops;
+  if (v.st === "idle") {
+    if (ferry && v.load < cap && (state.ops!.fuel ?? 0) >= 1) {
+      v.st = "refill";
+      v.t = 0;
+    }
+    return;
+  }
   if (v.st === "toJob" || v.st === "toDepot") {
     const path = makePath(v.pts);
     v.s = Math.min(path.total, v.s + spec.speed * state.mods.drive * dt);
@@ -767,9 +933,18 @@ function moveVehicle(state: State, def: AirportDef, moving: Flight[], v: Vehicle
     return;
   }
   if (v.st === "refill") {
+    if (ferry && (state.ops!.fuel ?? 0) < 1) {
+      // The tank is dry: carry on with what is left, or wait for the ferry.
+      if (v.load > 0) v.st = "idle";
+      return;
+    }
     v.t += dt;
     if (v.t >= spec.refill) {
-      v.load = cap;
+      if (ferry) {
+        const k = Math.min(cap - v.load, Math.floor(state.ops!.fuel!));
+        v.load += k;
+        state.ops!.fuel! -= k;
+      } else v.load = cap;
       v.st = "idle";
     }
     return;
@@ -799,7 +974,15 @@ function moveVehicle(state: State, def: AirportDef, moving: Flight[], v: Vehicle
       return;
     }
     v.load -= job.units;
-    finishJob(state, f, job, ev);
+    if (job.type === "bus" && job.phase === 0) {
+      // Everyone is on the bus: off to the terminal. The bus comes back for boarding when called.
+      job.phase = 1;
+      job.st = "todo";
+      job.t = 0;
+      job.dur *= BOARD;
+      job.veh = -1;
+      ev.push({ k: "paxOff", id: f.id });
+    } else finishJob(state, f, job, ev);
     sendHome(def, v);
     return;
   }

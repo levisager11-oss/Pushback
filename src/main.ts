@@ -1,19 +1,21 @@
 import "./style.css";
-import { ACHIEVEMENTS, newlyEarned } from "./achievements";
+import { ACHIEVEMENTS, badgeText, newlyEarned } from "./achievements";
 import { music, setSound, setVolumes, sfx, unlockAudio } from "./audio/sfx";
 import { hostForToki, inRoom, openCoop, type App } from "./coopPlay";
 import { Game, type GameOpts } from "./game";
-import { endlessShift, freeShift, optionalJobs, type FreeSetup } from "./modes";
+import { dailyShift, endlessShift, freeShift, optionalJobs, today, type FreeSetup } from "./modes";
 import { loadSave, loadShift, storeSave, storeShift, type Mode } from "./save";
-import { AIRPORT_LIST } from "./sim/airport";
+import { AIRPORTS, AIRPORT_ORDER, FIRST_SIX, NEXT_AIRPORT } from "./sim/airport";
 import { BONUS_MONEY, outcome } from "./sim/sim";
-import { SHIFT_BY_ID, shiftsOf } from "./sim/shifts";
+import { SHIFTS, SHIFT_BY_ID, shiftsOf } from "./sim/shifts";
 import type { ShiftDef, State } from "./sim/types";
 import { tokiAchievement, tokiEvent, tokiOnHost, tokiOnName, tokiScore } from "./toki";
-import { T } from "./strings";
+import { T, setLang } from "./strings";
 import {
   airportOpen,
   briefScreen,
+  dailyScreen,
+  dayOf,
   endlessResultScreen,
   endlessScreen,
   freeScreen,
@@ -76,7 +78,7 @@ function award(state: State | null): void {
   for (const id of newlyEarned(save, state)) {
     tokiAchievement(id);
     const a = ACHIEVEMENTS.find((x) => x.id === id)!;
-    toast(a.name, a.icon, "Badge earned");
+    toast(badgeText(a)[0], a.icon, T.badgeEarned);
   }
   storeSave(save);
 }
@@ -102,6 +104,10 @@ function startGame(shift: ShiftDef, mode: Mode | "demo", resume?: State, relaxed
       if (wave === 5) tokiEvent("endless-wave-5");
       award(null);
     },
+    // The first steps of a new player, in the first shift.
+    onMoment: (what) => {
+      if (shift.id === "island-1" && !save.stars["island-1"]) tokiEvent(what === "gate" ? "first-gate" : "first-pushback");
+    },
   });
 }
 
@@ -109,8 +115,8 @@ function startGame(shift: ShiftDef, mode: Mode | "demo", resume?: State, relaxed
 function demo(): void {
   music("menu");
   if (game?.demo && !game.state.over) return;
-  const open = AIRPORT_LIST.filter((a) => airportOpen(save, a.id));
-  const list = shiftsOf(open[open.length - 1].id);
+  const open = AIRPORT_ORDER.filter((id) => airportOpen(save, id));
+  const list = shiftsOf(open[open.length - 1]);
   startGame(list[list.length - 1], "demo");
 }
 
@@ -124,6 +130,7 @@ function toggleSound(then: () => void): void {
 function shiftFromSave(s: NonNullable<ReturnType<typeof loadShift>>): ShiftDef | null {
   if (s.mode === "campaign") return SHIFT_BY_ID[s.state.shift] ?? null;
   if (s.mode === "free") return s.free ? freeShift(s.free as FreeSetup) : null;
+  if (s.mode === "daily") return dailyShift(Number(s.state.shift.slice(6)) || today());
   return endlessShift(s.mode === "endlessOwn", s.state.airport, 1);
 }
 
@@ -132,7 +139,8 @@ function title(): void {
   const saved = loadShift();
   show(
     titleScreen(save, !!saved && !!shiftFromSave(saved), {
-      play: hub,
+      // A new player goes straight to the first shift's briefing.
+      play: () => (!save.stars["island-1"] && !save.stats.flights ? brief(shiftsOf("island")[0]) : hub()),
       resume: () => {
         const s = loadShift();
         const shift = s && shiftFromSave(s);
@@ -148,11 +156,12 @@ function hub(): void {
   if (inRoom()) return openCoop(coopApp);
   demo();
   show(
-    hubScreen(save, {
+    hubScreen(save, dailyShift(today()), {
       back: title,
       airport: shifts,
       endless: () => endless("island"),
       free: () => free(freeDefault()),
+      daily,
       coop: () => openCoop(coopApp),
       shop: () => shop(lastAirport(), hub),
       logbook,
@@ -198,6 +207,17 @@ const lastAirport = () => current?.shift.airport ?? "island";
 function shifts(airport: string): void {
   demo();
   show(shiftsScreen(save, airport, { back: hub, shift: brief, shop: () => shop(airport, () => shifts(airport)) }));
+}
+
+function daily(): void {
+  demo();
+  const shift = dailyShift(today());
+  show(
+    dailyScreen(shift, save, {
+      back: hub,
+      start: () => play(shift, "daily"),
+    }),
+  );
 }
 
 function brief(shift: ShiftDef): void {
@@ -246,7 +266,6 @@ function free(setup: FreeSetup): void {
       change: free,
       start: (s) => {
         const withSeed = { ...s, seed: (Math.random() * 1e9) | 0 };
-        tokiEvent("freeplay-start");
         play(freeShift(withSeed), "free", undefined, withSeed);
       },
     }),
@@ -263,6 +282,13 @@ function settings(back: () => void): void {
         if (game && !game.demo) game.applySettings(save.set.lefty, save.set.subs);
       },
       redraw: () => settings(back),
+      lang: (l) => {
+        // Every text is picked when the game starts: start it again in the new language.
+        setLang(l);
+        game?.saveNow();
+        storeSave(save);
+        location.reload();
+      },
     }),
   );
 }
@@ -307,6 +333,7 @@ function openMenu(): void {
       quit: () => {
         storeShift(null);
         if (cur.mode === "campaign") shifts(cur.shift.airport);
+        else if (cur.mode === "daily") daily();
         else hub();
       },
       sound: () => toggleSound(openMenu),
@@ -319,6 +346,7 @@ function replay(): void {
   if (!current) return;
   const { mode, shift, free: f } = current;
   if (mode === "campaign") play(shift, mode);
+  else if (mode === "daily") play(dailyShift(today()), mode);
   else if (mode === "free" && f) {
     const again = { ...f, seed: (Math.random() * 1e9) | 0 };
     play(freeShift(again), mode, undefined, again);
@@ -356,7 +384,6 @@ function finish(state: State): void {
       if (mode === "endless") tokiScore(score);
       else tokiScore(score, "own");
     }
-    tokiEvent("holding-full");
     award(state);
     showLater(state, endlessResultScreen({ state, score, live, newBest, best: save.endless[key], relaxed }, { retry: replay, map: hub }));
     return;
@@ -364,6 +391,31 @@ function finish(state: State): void {
 
   const out = outcome(state, shift);
   const passed = out.stars > 0;
+  if (mode === "daily") {
+    // The daily shift: its own high-score list on Toki (a new list every day), the pay as usual.
+    const day = dayOf(shift);
+    const sameDay = day === today();
+    tokiEvent("daily-played");
+    if (save.daily.day !== day) {
+      save.daily = { day, best: 0, plays: 0, days: save.daily.days + 1 };
+    }
+    save.daily.plays++;
+    const newBest = !relaxed && state.score > save.daily.best;
+    if (newBest) save.daily.best = state.score;
+    if (!relaxed && sameDay) tokiScore(state.score, "daily");
+    const earned = passed ? Math.max(0, state.money) : 0;
+    save.money += earned;
+    save.stats.earned += earned;
+    award(state);
+    showLater(
+      state,
+      resultScreen({ shift, state, out, earned, newBest, bonusFirst: false, next: "", relaxed, free: false, daily: true }, { next: hub, retry: replay, map: hub, shop: () => shop(lastAirport(), hub) }),
+      () => {
+        if (passed) for (let i = 0; i < out.stars; i++) setTimeout(() => sfx.star(i), 350 + i * 320);
+      },
+    );
+    return;
+  }
   if (mode === "free") {
     award(state);
     const starSounds = () => {
@@ -377,7 +429,7 @@ function finish(state: State): void {
   const earned = passed ? Math.max(0, state.money) + (bonusFirst ? BONUS_MONEY : 0) : 0;
   const newBest = passed && !relaxed && state.score > (save.best[shift.id] ?? 0);
   const list = shiftsOf(shift.airport);
-  const wasOpenNext = nextAirportOpen(shift.airport);
+  const openBefore = AIRPORT_ORDER.filter((id) => airportOpen(save, id));
   if (passed) {
     const first = !save.stars[shift.id];
     save.stars[shift.id] = Math.max(save.stars[shift.id] ?? 0, out.stars);
@@ -388,11 +440,17 @@ function finish(state: State): void {
     if (first) save.stats.shifts++;
     tokiEvent("shift-won");
     if (shift.id === "island-1" && first) tokiEvent("tutorial-done");
-    if (first && shift.index === list.length - 1) tokiEvent(`${shift.airport}-done`);
-    if (!wasOpenNext && nextAirportOpen(shift.airport)) tokiEvent(`${nextAirport(shift.airport)}-open`);
-    // One list per airport: the sum of the best scores of its shifts.
-    if (!relaxed) tokiScore(list.reduce((a, s) => a + (save.best[s.id] ?? 0), 0), shift.airport);
-  } else tokiEvent(state.over === "lost" ? "holding-full" : "shift-failed");
+    // Airports this shift's stars have just opened.
+    for (const id of AIRPORT_ORDER) {
+      if (openBefore.includes(id) || !airportOpen(save, id)) continue;
+      tokiEvent(`${id}-open`);
+      toast(T.opened(AIRPORTS[id].name), "🛫");
+    }
+    // One list per airport: the sum of the best scores of its shifts. The four airports of version 2 share one list.
+    const own = FIRST_SIX.includes(shift.airport);
+    const pool = own ? list : SHIFTS.filter((s) => !FIRST_SIX.includes(s.airport));
+    if (!relaxed) tokiScore(pool.reduce((a, s) => a + (save.best[s.id] ?? 0), 0), own ? shift.airport : "frontier");
+  } else tokiEvent("shift-failed");
   award(state);
 
   const nextShift = list[shift.index + 1];
@@ -415,7 +473,7 @@ function finish(state: State): void {
   );
 }
 
-const nextAirport = (airport: string): string => AIRPORT_LIST[AIRPORT_LIST.findIndex((a) => a.id === airport) + 1]?.id ?? "";
+const nextAirport = (airport: string): string => NEXT_AIRPORT[airport] ?? "";
 const nextAirportOpen = (airport: string): boolean => {
   const n = nextAirport(airport);
   return !!n && airportOpen(save, n);
