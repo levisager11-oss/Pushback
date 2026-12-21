@@ -16,9 +16,13 @@ const toki = {
   category: "strategy",
   engine: "TypeScript",
   folder: "dist",
-  version: "2.0.1",
-  update_title: "A new look on Toki",
-  notes: ["Pushback has a new banner on Toki: Twin Crowns International, the new mega hub, at work"],
+  version: "2.0.2",
+  update_title: "Faster and lighter on phones",
+  notes: [
+    "Starts faster, with the Pushback logo right away instead of a blank screen",
+    "Easier on your battery: calmer menus, and a paused airport rests until you touch it again",
+    "In Toki's small window on a phone, the big airports stay in view and every menu fits",
+  ],
   cover_image: "toki/cover.jpg",
   // Toki takes at most four screenshots; with more, it rejects the whole update of the game's page.
   screenshots: ["toki/shot-strip.jpg", "toki/shot-peak.jpg", "toki/shot-freight.jpg", "toki/shot-mega.jpg"],

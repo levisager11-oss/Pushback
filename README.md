@@ -24,7 +24,9 @@ npm run dev
 - `src/coop.ts`: co-op rules (Meridian International, which grows with the team, the six airports scaled for two to four players, co-op shifts). `src/coopPlay.ts` and `src/ui/coopScreens.ts`: joining a room, the room screen and results. `src/net/`: the connection to a room (`room.ts`), keeping everyone's airport the same (`session.ts`) and packing states (`wire.ts`).
 - `server/`: the room server, a Cloudflare Worker with one Durable Object per room code. It only knows players and passes messages; the host's browser runs the shift.
 - `src/modes.ts`: the endless shift (waves and bonus cards) and free play. `src/upgrades.ts`: what money buys. `src/achievements.ts`: the badges.
-- `src/render/`: the airport, planes and vehicles on a canvas.
+- `src/render/`: the airport, planes and vehicles on a canvas. Phones draw it at 2x at most.
+- How often the game draws: `Game.fps` (`game.ts`) says what it wants and the loop at the end of `main.ts` keeps the beat (`src/pace.ts`). In play phones take at most 60 frames a second and computers follow their screen; behind the menus 30; a pause nobody touches for 4 seconds, a menu over a shift and a finished shift stand still (the airport is drawn again only when it changes, the clock ticks on a timer). The shift runs on fixed steps, so this never changes what happens in it. Sound is suspended while the page is hidden or the sound is off.
+- Toki's small box on a phone (about 390x291): the rules under `(max-height: 480px) and (max-width: 560px)` at the end of `style.css` keep the airport in view (the plane's buttons slide sideways in one row) and the menus within the screen.
 - `src/ui/`: play screen, menus and the hints that teach the game.
 - `src/audio/sfx.ts`: sound. The recordings are in `public/audio/`; interface sounds are made in the browser.
 - `src/strings.ts` and `src/strings-de.ts`: every text players see, in English and German (standard German, informal "du", "ss" instead of "ß"). The language follows the browser and can be changed in the settings (`pushback.lang` in localStorage). Radio voices stay English; their subtitles follow the language.
