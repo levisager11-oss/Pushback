@@ -29,6 +29,7 @@ import {
   titleScreen,
 } from "./ui/screens";
 import { buy, simOptsFor } from "./upgrades";
+import { beat } from "./pace";
 
 const app = document.getElementById("app")!;
 const stage = document.createElement("div");
@@ -62,6 +63,7 @@ function show(screen: HTMLElement | null): void {
   overlay.replaceChildren(...(screen ? [screen] : []));
   overlay.classList.toggle("open", !!screen);
   if (game) game.covered = !!screen;
+  kick();
 }
 
 function toast(text: string, icon = "✈️", small = ""): void {
@@ -495,19 +497,84 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("pagehide", () => game?.saveNow());
 
+// Phones and tablets: at most 60 frames a second in play, even on 120 Hz screens (saves battery
+// and heat). Computers follow their screen. The game itself asks for fewer behind menus and while
+// it stands still (Game.fps).
+const TOUCH = matchMedia("(pointer: coarse)").matches;
+
 let last = performance.now();
-function loop(now: number): void {
-  const dt = Math.min(0.1, (now - last) / 1000);
-  last = now;
-  game?.frame(dt);
-  requestAnimationFrame(loop);
+let nextAt = 0;
+let raf = 0;
+let timer = 0;
+/** Ask for the next frame: from the screen, or a plain timer while the airport stands still. */
+function schedule(): void {
+  if (raf || timer || document.hidden) return;
+  const fps = game ? game.fps(TOUCH) : 30;
+  const frame = () => (raf = requestAnimationFrame((now) => ((raf = 0), loop(now))));
+  if (fps <= 15) timer = window.setTimeout(() => ((timer = 0), loop(performance.now())), 1000 / fps);
+  else if (fps <= 30) {
+    // Calm frames: sleep until the next beat, then take the screen's next frame (timed by the
+    // clock: a frame asked for between two screen ticks can carry the earlier tick's time).
+    const calm = () => (raf = requestAnimationFrame(() => ((raf = 0), loop(performance.now()))));
+    const wait = Math.ceil(nextAt - 3 - performance.now()); // timers count whole milliseconds
+    if (wait > 1) timer = window.setTimeout(() => ((timer = 0), calm()), wait);
+    else calm();
+  } else frame();
 }
-requestAnimationFrame(loop);
+/** The game wants frames sooner than the timer it is waiting on (it was woken, or a menu closed). */
+function kick(): void {
+  if (timer && game && game.fps(TOUCH) > 15) {
+    clearTimeout(timer);
+    timer = 0;
+    schedule();
+  }
+}
+function loop(now: number): void {
+  try {
+    if (document.hidden) return;
+    const b = beat(now, nextAt, 1000 / (game ? game.fps(TOUCH) : 30));
+    nextAt = b.nextAt;
+    if (!b.take) return;
+    // The shift runs on its own fixed steps, so fewer frames never change what happens in it.
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    game?.frame(dt);
+    if (splash) hideSplash(true);
+  } finally {
+    schedule();
+  }
+}
+schedule();
+// Any touch, click or key brings a resting airport back to life at once.
+for (const type of ["pointerdown", "pointermove", "wheel", "keydown"])
+  window.addEventListener(
+    type,
+    () => {
+      game?.wake();
+      kick();
+    },
+    { capture: true, passive: true },
+  );
+// Back from another app or tab: frames again (none are taken while the page is hidden).
+document.addEventListener("visibilitychange", schedule);
+
+/** The logo shown by index.html while the game loads: it fades once the airport is drawn. */
+let splash = document.getElementById("splash");
+function hideSplash(fade: boolean): void {
+  const s = splash;
+  if (!s) return;
+  splash = null;
+  if (!fade) return s.remove();
+  s.classList.add("gone");
+  setTimeout(() => s.remove(), 400);
+}
 
 // Recording mode (?record=1): a scene that plays by itself, for promo videos. Its code is only
 // loaded with that parameter, so normal players never get it.
-if (new URLSearchParams(location.search).has("record")) void import("./record").then((m) => m.start(stage));
-else {
+if (new URLSearchParams(location.search).has("record")) {
+  hideSplash(false);
+  void import("./record").then((m) => m.start(stage));
+} else {
   title();
   // A link to a co-op room (?room=CODE), or Toki asking to open one.
   const room = new URLSearchParams(location.search).get("room") ?? new URLSearchParams(location.search).get("join");

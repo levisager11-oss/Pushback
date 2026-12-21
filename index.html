@@ -357,8 +357,20 @@
   send("hello");
 })();
 </script>
+    <style>
+      /* Shown until the game has started: the title's logo on the sea, so the start isn't a blank page. */
+      html,body{height:100%;margin:0;overflow:hidden;background:#58b9cf}
+      #splash{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;padding:max(14px,env(safe-area-inset-top)) 14px 14px;background:linear-gradient(180deg,rgba(20,33,61,.05) 0%,rgba(20,33,61,.25) 45%,rgba(20,33,61,.82) 100%),linear-gradient(180deg,#7fd0dc,#58b9cf);font-family:ui-rounded,"SF Pro Rounded","Hiragino Maru Gothic ProN","Nunito",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;pointer-events:none;transition:opacity .25s ease-out}
+      #splash.gone{opacity:0}
+      #splash .logo{margin-top:9vh;text-align:center;color:#fff;text-shadow:0 3px 16px rgba(20,33,61,.55)}
+      #splash .mark{width:62px;height:62px;margin:0 auto 8px;border-radius:20px;background:#ff6b4a;display:grid;place-items:center;box-shadow:0 8px 22px rgba(20,33,61,.35);transform:rotate(45deg)}
+      #splash svg{width:38px;height:38px;fill:currentColor}
+      #splash h1{margin:14px 0 0;font-size:clamp(44px,13vw,84px);font-weight:900;letter-spacing:-.02em;line-height:.95}
+      @media (max-height:460px){#splash .logo{margin-top:2vh}#splash .mark{display:none}#splash h1{font-size:44px}}
+    </style>
   </head>
   <body>
+    <div id="splash" aria-hidden="true"><div class="logo"><div class="mark"><svg viewBox="0 0 24 24"><path d="M12 2c.9 0 1.6.9 1.6 2v5.200l8 4.600v2.200l-8-2.400v4.600l2.3 1.700V22L12 21l-3.9 1v-2.100l2.3-1.700v-4.600l-8 2.400v-2.200l8-4.600V4c0-1.1.7-2 1.6-2z"/></svg></div><h1>Pushback</h1></div></div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

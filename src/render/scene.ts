@@ -53,6 +53,12 @@ interface Look {
 /** How wide a stand of each size is. */
 const PITCH = { S: 200, M: 250, L: 320 };
 
+/**
+ * The sharpest the canvas is drawn. Phones are drawn at 2x at most: on their 3x screens it looks the
+ * same at arm's length with a third fewer pixels than 2.5x, which saves battery and heat.
+ */
+const MAX_DPR = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? 2 : 2.5;
+
 /** Below this many pixels per world unit, planes get too small to read on a phone. */
 const COMFORT = 0.36;
 
@@ -108,6 +114,11 @@ export class Scene {
     this.def = def;
   }
 
+  /** The view is still easing somewhere, or planes are being eased into place: keep drawing. */
+  get moving(): boolean {
+    return !!this.target || this.nudges.size > 0;
+  }
+
   setAirport(def: AirportDef): void {
     this.def = def;
     this.landPath = this.grassPath = null;
@@ -118,7 +129,7 @@ export class Scene {
   /** Match the canvas to its box on the page. Returns true if the size changed. */
   resize(): boolean {
     const r = this.canvas.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.500);
+    const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
     const w = Math.max(1, Math.round(r.width));
     const h = Math.max(1, Math.round(r.height));
     if (w === this.w && h === this.h && dpr === this.dpr) return false;
