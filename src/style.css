@@ -2344,3 +2344,124 @@ svg.ico {
 .mode.wide.half {
   grid-column: auto;
 }
+
+/* A paused shift nobody is touching, or one behind a menu, holds still: no pulsing either. */
+.game.still .card,
+.game.still .act,
+.game.still .coachring {
+  animation-play-state: paused;
+}
+
+/* ----- Toki's small box on a phone (about 390x291, down to 320 wide) --------------------------- */
+
+@media (max-height: 480px) and (max-width: 560px) {
+  /* The picked plane's buttons stay in one row that slides sideways, so the airport keeps room
+     even at the big airports with many gates and jobs. */
+  .game:not(.wide) .actions,
+  .game.manyjobs:not(.wide) .actions {
+    min-height: 94px;
+    justify-content: flex-start;
+  }
+
+  .game:not(.wide) .acts,
+  .game.manyjobs:not(.wide) .acts.gates {
+    display: flex;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+
+  .game:not(.wide) .acts::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Four fit, as in the usual grid; a fifth peeks in at the edge to show there is more. */
+  .game:not(.wide) .act {
+    flex: 0 0 calc((100% - 24px) / 4.4);
+    min-width: 0;
+  }
+
+  .game.manyjobs:not(.wide) .acts.gates .act {
+    flex-basis: 64px;
+  }
+
+  /* "Paused" and its hint fit across the narrowest box. */
+  .banner {
+    max-width: calc(100% - 12px);
+    padding: 6px 12px;
+  }
+
+  .banner span {
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Menus: lists in one column, and grids that never get wider than the panel. */
+  .list {
+    display: flex;
+  }
+
+  .goals,
+  .modes,
+  .stats,
+  .stats.three {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .stats.three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .mode {
+    min-width: 0;
+    padding: 10px 10px;
+    column-gap: 8px;
+  }
+
+  .row.three .btn {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .goal span {
+    min-width: 0;
+  }
+
+  .goal.bonus em {
+    flex: none;
+  }
+}
+
+@media (max-height: 480px) and (max-width: 360px) {
+  .stats b {
+    font-size: 17px;
+  }
+
+  .mode svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .row.three .btn svg {
+    display: none;
+  }
+
+  .goals {
+    display: flex;
+  }
+
+  .banner {
+    gap: 6px;
+    padding: 6px 10px;
+  }
+
+  .banner span {
+    font-size: 10.5px;
+  }
+}

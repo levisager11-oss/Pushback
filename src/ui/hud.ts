@@ -299,8 +299,12 @@ export class Hud {
       else sig = `j${f.id}|${f.st}|${f.jobs.map((j) => `${j.st}${j.phase}${j.hidden ? "h" : ""}${queuePlace(state, f.id, j.type)}${j.st === "todo" ? jobBlock(f, j.type) : ""}`).join(",")}`;
     }
     if (sig !== this.actSig) {
+      // In Toki's small box the buttons slide sideways: the same plane's buttons stay where the player slid them.
+      const row = sig.split("|")[0] === this.actSig.split("|")[0] ? this.actions.querySelector(".acts") : null;
+      const slid = row ? row.scrollLeft : 0;
       this.actSig = sig;
       this.actions.innerHTML = f ? this.actionsHtml(state, f) : `<div class="hint">${svg("plane")}${T.nothing}</div>`;
+      if (slid) this.actions.querySelector(".acts")!.scrollLeft = slid;
     }
     if (!f) return;
     const info = this.actions.querySelector<HTMLElement>(".when");
