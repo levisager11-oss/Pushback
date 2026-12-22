@@ -2363,8 +2363,7 @@ svg.ico {
     justify-content: flex-start;
   }
 
-  .game:not(.wide) .acts,
-  .game.manyjobs:not(.wide) .acts.gates {
+  .game:not(.wide) .acts:has(> :nth-child(5)) {
     display: flex;
     overflow-x: auto;
     overflow-y: hidden;
@@ -2376,13 +2375,13 @@ svg.ico {
     display: none;
   }
 
-  /* Four fit, as in the usual grid; a fifth peeks in at the edge to show there is more. */
-  .game:not(.wide) .act {
-    flex: 0 0 calc((100% - 24px) / 4.4);
+  /* Up to four: the usual grid. More: about four fit and the next peeks in at the edge. */
+  .game:not(.wide) .acts:has(> :nth-child(5)) > .act {
+    flex: 0 0 calc((100% - 18px) / 4.25);
     min-width: 0;
   }
 
-  .game.manyjobs:not(.wide) .acts.gates .act {
+  .game.manyjobs:not(.wide) .acts.gates:has(> :nth-child(5)) > .act {
     flex-basis: 64px;
   }
 
