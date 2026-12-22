@@ -205,6 +205,13 @@ export class Coach {
     const box = this.root.getBoundingClientRect();
     let r: { x: number; y: number; w: number; h: number } | null = null;
     if (target instanceof HTMLElement) {
+      // A card or button in a row that slides sideways (Toki's small box): bring it into view.
+      const row = target.parentElement;
+      if (row && row.scrollWidth > row.clientWidth + 1) {
+        const rb = row.getBoundingClientRect();
+        const tb = target.getBoundingClientRect();
+        if (tb.left < rb.left - 1 || tb.right > rb.right + 1) row.scrollLeft += tb.left - rb.left - (rb.width - tb.width) / 2;
+      }
       const b = target.getBoundingClientRect();
       if (b.width) r = { x: b.left - box.left, y: b.top - box.top, w: b.width, h: b.height };
     } else if (target) {

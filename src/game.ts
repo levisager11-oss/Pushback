@@ -14,6 +14,8 @@ import { Coach } from "./ui/coach";
 import { Hud, type HudHost } from "./ui/hud";
 
 const STEP = 1 / 60;
+/** Seconds without a touch, click or key before a paused airport stops being drawn again and again. */
+const REST_AFTER = 4;
 // For testing: ?speed=4 runs the clock faster (never slower: that would make high scores easy).
 const TEST_SPEED = Math.min(8, Math.max(1, Number(new URLSearchParams(location.search).get("speed")) || 1));
 const HAS_GATE = ["cleared", "landing", "taxiIn", "atGate"];
@@ -78,6 +80,13 @@ export class Game implements HudHost {
   pausedBy = "";
   private frozen = false;
   private time = 0;
+  /** The clock of the picture: it stops while the picture stands still, so a tap hits what is shown. */
+  private anim = 0;
+  /** When the player last touched, clicked or pressed a key (on `time`). */
+  private lastInput = -99;
+  /** What the picture showed when it was last drawn while standing still; a change draws it again. */
+  private drawnSig = "";
+  private still = false;
   private acc = 0;
   /** The automatic player (the demo behind the menus, and recording mode). */
   bot: Bot | null;
@@ -106,11 +115,12 @@ export class Game implements HudHost {
     const dev = import.meta.env.DEV ? new URLSearchParams(location.search) : null;
     this.bot = this.demo ? newBot(0.9) : dev && ((opts.net && dev.has("bot")) || dev.has("autoplay")) ? newBot(0.5) : null;
     if (this.demo && this.bot && !opts.resume) {
-      // Start the demo in the middle of the action.
+      // Start the demo in the middle of the action. Half as many steps as in play (the rule tests
+      // play every shift with steps this long): this runs while the game starts.
       const ev: Ev[] = [];
-      for (let i = 0; i < 45 * 60; i++) {
+      for (let i = 0; i < 45 * 30; i++) {
         botStep(this.state, this.bot);
-        step(this.state, STEP, ev);
+        step(this.state, 2 * STEP, ev);
       }
     }
 
@@ -148,7 +158,10 @@ export class Game implements HudHost {
     window.addEventListener("resize", onResize);
     this.cleanup.push(() => window.removeEventListener("resize", onResize));
     // The box around the airport also changes when bars around it do.
-    const ro = new ResizeObserver(() => this.scene.resize());
+    // A new size clears the canvas: draw it again at once, before the page is shown.
+    const ro = new ResizeObserver(() => {
+      if (this.scene.resize()) this.paint(0, false);
+    });
     ro.observe(apron);
     this.cleanup.push(() => ro.disconnect());
   }
@@ -162,12 +175,41 @@ export class Game implements HudHost {
   layout(): void {
     const wide = window.innerWidth / window.innerHeight > 1.150 && window.innerWidth >= 560;
     this.el.classList.toggle("wide", wide);
-    this.scene.resize();
+    if (this.scene.resize()) this.drawnSig = "";
+  }
+
+  private paint(dt: number, running: boolean): void {
+    this.anim += dt;
+    this.scene.draw(this.state, this.sel, this.anim, running || this.demo ? dt : 0, this.paused && !this.covered, dt, this.marks);
+  }
+
+  /** The player touched, clicked or pressed a key: draw the airport live again for a while. */
+  wake(): void {
+    this.lastInput = this.time;
+  }
+
+  /**
+   * How many times a second this game wants a frame. In play, phones get 60 and computers follow
+   * their screen (Infinity). Behind the menus 30. Paused: full speed while a finger moves the view,
+   * then a calm 30 on phones. A pause the player isn't touching, a menu over a shift and a finished
+   * shift stand still: a few frames a second keep the clock and the bars going, and the airport is
+   * drawn again only when something on it changes.
+   */
+  fps(touch: boolean): number {
+    if (this.demo) return 30;
+    if (this.covered) return this.opts.net && !this.state.over ? 30 : 15;
+    const play = touch ? 60 : Infinity;
+    if (!this.paused && !this.offering && !this.state.over) return play;
+    const idle = this.time - this.lastInput;
+    if (idle < 0.5) return play;
+    if (idle > REST_AFTER && !this.scene.moving) return 15;
+    return touch ? 30 : Infinity;
   }
 
   // ----- What the player does ---------------------------------------------------------------
 
   select(id: number): void {
+    this.wake();
     const f = this.state.flights[id];
     // On a zoomed view, bring the plane's stand on screen.
     if (f && f.gate >= 0 && this.scene.zoomed) this.scene.reveal(this.scene.def.stand(f.gate, f.size));
@@ -215,6 +257,8 @@ export class Game implements HudHost {
    */
   apply(c: Cmd, mine: boolean, by = "", quiet = false): boolean {
     const st = this.state;
+    // An order changes the airport: draw it live again (also while paused).
+    this.wake();
     if (c.a === "assign") {
       const f = st.flights[c.f];
       if (!f || !canAssign(st, f, c.g)) return false;
@@ -276,7 +320,7 @@ export class Game implements HudHost {
   }
 
   private tap(sx: number, sy: number): void {
-    const hit = this.scene.hit(this.state, sx, sy, this.time);
+    const hit = this.scene.hit(this.state, sx, sy, this.anim);
     if (!hit) {
       this.sel = -1;
       return;
@@ -413,9 +457,10 @@ export class Game implements HudHost {
    * their new place instead.
    */
   adopt(next: State, paused: boolean, by = ""): void {
-    this.scene.nudgeFrom(this.state, next, this.time);
+    this.scene.nudgeFrom(this.state, next, this.anim);
     const gatesBefore = this.state.gates.map((g) => g.open).join();
     this.state = next;
+    this.drawnSig = "";
     if (this.paused !== paused) {
       this.paused = paused;
       this.pausedBy = paused ? by : "";
@@ -482,7 +527,18 @@ export class Game implements HudHost {
     }
     this.fitBtn.classList.toggle("show", (this.scene.zoomed || this.scene.homeIsCloser) && !this.demo);
     this.subs.classList.toggle("show", this.time < this.subUntil && !this.paused);
-    this.scene.draw(this.state, this.sel, this.time, running || this.demo ? dt : 0, this.paused && !this.covered, dt, this.marks);
+    // Standing still (see fps): draw only when what the picture shows has changed.
+    const still = !this.demo && !running && !(this.frozen && !this.paused) && !this.scene.moving && (covered || this.time - this.lastInput > REST_AFTER);
+    if (still !== this.still) {
+      this.still = still;
+      // The pulsing cards and buttons hold still too.
+      this.el.classList.toggle("still", still);
+    }
+    const sig = still ? `${this.sel}|${this.paused}|${this.covered}|${this.state.over}|${this.offering}|${this.state.flights.length}|${this.marks.map((m) => m.id).join()}` : "";
+    if (!still || sig !== this.drawnSig) {
+      this.paint(dt, running);
+      this.drawnSig = sig;
+    }
     if (!this.demo) {
       this.hud.update();
       this.tuneMusic(dt);

@@ -299,8 +299,20 @@ export class Hud {
       else sig = `j${f.id}|${f.st}|${f.jobs.map((j) => `${j.st}${j.phase}${j.hidden ? "h" : ""}${queuePlace(state, f.id, j.type)}${j.st === "todo" ? jobBlock(f, j.type) : ""}`).join(",")}`;
     }
     if (sig !== this.actSig) {
+      // In Toki's small box the buttons slide sideways: the same plane's buttons stay where the player slid them.
+      const row = sig.split("|")[0] === this.actSig.split("|")[0] ? this.actions.querySelector(".acts") : null;
+      const slid = row ? row.scrollLeft : 0;
       this.actSig = sig;
       this.actions.innerHTML = f ? this.actionsHtml(state, f) : `<div class="hint">${svg("plane")}${T.nothing}</div>`;
+      const acts = this.actions.querySelector<HTMLElement>(".acts");
+      if (acts && slid) acts.scrollLeft = slid;
+      // The button to press now (the tug, boarding) slides into view if it is off to the side.
+      const go = acts?.querySelector<HTMLElement>(".act.go");
+      if (acts && go && acts.scrollWidth > acts.clientWidth + 1) {
+        const rb = acts.getBoundingClientRect();
+        const gb = go.getBoundingClientRect();
+        if (gb.left < rb.left - 1 || gb.right > rb.right + 1) acts.scrollLeft += gb.right - rb.right + 8;
+      }
     }
     if (!f) return;
     const info = this.actions.querySelector<HTMLElement>(".when");

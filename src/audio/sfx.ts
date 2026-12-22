@@ -46,7 +46,25 @@ function apply(): void {
 export function setSound(enabled: boolean): void {
   on = enabled;
   apply();
+  wakeAudio();
 }
+
+/**
+ * The sound runs only while it can be heard: with the sound off, or the page hidden (another app or
+ * tab), it is suspended, which saves battery. Music carries on where it stopped.
+ */
+function wakeAudio(): void {
+  if (!ac) return;
+  const want = on && !document.hidden;
+  if (want && ac.state === "suspended") void ac.resume().catch(() => {});
+  else if (!want && ac.state === "running")
+    // Let the fade to silence finish first.
+    setTimeout(() => {
+      if (ac?.state === "running" && !(on && !document.hidden)) void ac.suspend().catch(() => {});
+    }, 150);
+}
+
+document.addEventListener("visibilitychange", wakeAudio);
 
 export function setVolumes(v: { music: number; sfx: number; voice: number }): void {
   vol = { music: v.music, sfx: v.sfx, voice: v.voice };
@@ -85,7 +103,7 @@ export function unlockAudio(): void {
     for (const n of FILES.voice) load("voice", n);
     load("music", wanted || "menu");
   }
-  if (ac.state === "suspended") void ac.resume();
+  wakeAudio();
 }
 
 function playBuf(key: string, to: AudioNode, gain = 1, rate = 1): boolean {
