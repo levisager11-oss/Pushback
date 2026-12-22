@@ -190,15 +190,19 @@ export class Game implements HudHost {
 
   /**
    * How many times a second this game wants a frame. In play, phones get 60 and computers follow
-   * their screen (Infinity). Behind the menus 30. A pause the player isn't touching, a menu over a
-   * shift and a finished shift stand still: a few frames a second keep the clock and the bars
-   * going, and the airport is drawn again only when something on it changes.
+   * their screen (Infinity). Behind the menus 30. Paused: full speed while a finger moves the view,
+   * then a calm 30 on phones. A pause the player isn't touching, a menu over a shift and a finished
+   * shift stand still: a few frames a second keep the clock and the bars going, and the airport is
+   * drawn again only when something on it changes.
    */
   fps(touch: boolean): number {
     if (this.demo) return 30;
     if (this.covered) return this.opts.net && !this.state.over ? 30 : 15;
-    if (!this.paused && !this.offering && !this.state.over) return touch ? 60 : Infinity;
-    if (this.time - this.lastInput > REST_AFTER && !this.scene.moving) return 15;
+    const play = touch ? 60 : Infinity;
+    if (!this.paused && !this.offering && !this.state.over) return play;
+    const idle = this.time - this.lastInput;
+    if (idle < 0.5) return play;
+    if (idle > REST_AFTER && !this.scene.moving) return 15;
     return touch ? 30 : Infinity;
   }
 
